@@ -79,6 +79,10 @@ Then open [http://127.0.0.1:8765/](http://127.0.0.1:8765/) in your browser. It a
 - Best results require `15–30 cm` distance, steady framing so all 4 calibration corners remain visible, and moderate screen brightness.
 - If camera permission is denied or hardware is unavailable, the modal surfaces the error directly; when tracking confidence drops below `40%`, a low-confidence warning banner prompts recalibration.
 
+## Design Preferences & Rules
+
+- **Center ring gaps (`ringGapDeg`)**: Keep `ringGapDeg: 0` (closed circle) for **static** logos and emblems. Only open a gap in the center ring (`ringGapDeg > 0`) for **animated** logos where the ring is actively spinning (`ringRotate` keyframed/animated).
+
 ## AI Automation (Live & Headless)
 
 - **Live in browser (`window.SOLOPASS_API`)**: Control the studio while watching it update (`getState`, `setState`, `reset`, `listPresets`, `applyPreset`, `setMode`, `encodeCipher`, `animateMessage`, `applyMotionPreset`, `setIdleMode`, `generateAiMotion`, `exportGif`, `exportBrandPack`, `onChange`, `getSchema`, `getSeed`, `loadSeed`, `getTimeline`, `setTimeline`, `playTimeline`, `pauseTimeline`, `exportSVG`). State-changing methods automatically stop active playback/morph loops so updates stick.

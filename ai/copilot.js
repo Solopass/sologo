@@ -115,7 +115,7 @@ export function initCopilot({
 - "easing": one of ["easeInOutCubic", "spring", "easeOutBack", "easeInOutExpo", "linear"]
 - "playMode": one of ["loop", "pingpong", "once"]
 - "keyframes": array of 3 to 5 objects, each with "label" (string) and "state" (partial object using any of: circleRadius [20..72], ringStrokeWidth [2..18], ringFillOpacity [0..0.5], ringGapDeg [0..160], ringRotate [-180..180], innerRingRadius [0..38], wingStrokeWidth [2..18], wingGap [8..70], topWingLen [40..190], botWingLen [30..170], wingSpacing [10..46], wingOffsetY [-20..20], botInnerInset [0..35], wingAngle [-15..15], wingCurve [-28..28], wingBalance [-35..35], glowBlur [0..30], glowOpacity [0.1..1], strokeColor hex, secondaryColor hex, useGradient boolean, tripleWing boolean).
-Start and end smoothly if looping.`;
+Start and end smoothly if looping. Design rule: keep ringGapDeg at 0 (closed circle) unless the ring is actively spinning via ringRotate animation.`;
 
                 const response = await fetch('http://127.0.0.1:11440/v1/chat/completions', {
                     method: 'POST',

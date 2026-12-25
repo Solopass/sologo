@@ -3,10 +3,10 @@
  */
 import { state } from '../core/state.js';
 import { encodeStateToCode } from '../core/seed.js';
-import { generateSVGString } from '../core/geometry.js';
+import { generateSVGString, getSvgDimensions } from '../core/geometry.js';
 import { lockedGroups, lockedSliders, isKeyLocked } from '../core/locks.js';
 
-const $ = (id) => document.getElementById(id);
+const $ = (id) => (typeof document !== 'undefined' ? document.getElementById(id) : null);
 
 export const els = {
     previewWrapper: $('previewWrapper'),
@@ -96,9 +96,10 @@ export function setTimelinePlayingGetter(fn) {
 
 export function getOpticalGridMarkup() {
     if (state.showOpticalGrid && typeof window.SoloSyncGrid !== 'undefined') {
+        const { width, height } = getSvgDimensions(state);
         return window.SoloSyncGrid.generateGridMarkup(
-            600,
-            state.showText ? 290 : 220,
+            width,
+            height,
             state.clockBit || 0,
             state.seq || 0
         );

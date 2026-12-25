@@ -4,8 +4,13 @@
  */
 import { state, escapeXml } from '../core/state.js';
 import { encodeStateToCode, decodeSeedDetailed } from '../core/seed.js';
-import { generateSVGString } from '../core/geometry.js';
+import { generateSVGString, getSvgDimensions } from '../core/geometry.js';
 import { render, syncInputsFromState, showToast } from '../ui/render.js';
+
+function getScaledHeight(targetWidth, s = state) {
+    const { width, height } = getSvgDimensions(s);
+    return Math.round((targetWidth * height) / width);
+}
 
 export async function copyTextToClipboard(text, successMessage) {
     try {
@@ -466,8 +471,9 @@ export function initExporters({
     async function renderTimelineFrameToCanvas(canvas, ctx, prog, bgFill, bugPos = 'centered', timeline = null) {
         applyInterpolatedTimeline(prog, { skipDomRender: true });
         const isBeacon = timeline?.easing === 'step' && typeof state._clockBit === 'number';
+        const { width: gridW, height: gridH } = getSvgDimensions(state);
         const opticalGridMarkup = isBeacon && window.SoloSyncGrid?.generateGridMarkup
-            ? window.SoloSyncGrid.generateGridMarkup(600, state.showText ? 290 : 220, state._clockBit, 0)
+            ? window.SoloSyncGrid.generateGridMarkup(gridW, gridH, state._clockBit, 0)
             : '';
         const svgMarkup = generateSVGString(state, { forExport: true, includeGuides: false, opticalGridMarkup });
         const svgBlob = new Blob([svgMarkup], { type: 'image/svg+xml;charset=utf-8' });
@@ -532,7 +538,7 @@ export function initExporters({
 
         img.onload = () => {
             canvas.width = 1800;
-            canvas.height = state.showText ? 870 : 660;
+            canvas.height = getScaledHeight(1800, state);
             ctx.clearRect(0, 0, canvas.width, canvas.height);
             ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
             URL.revokeObjectURL(url);
@@ -614,8 +620,9 @@ export function initExporters({
             canvas.width = 480;
             canvas.height = 480;
         } else {
-            canvas.width = 600;
-            canvas.height = state.showText ? 290 : 220;
+            const dims = getSvgDimensions(state);
+            canvas.width = dims.width;
+            canvas.height = dims.height;
         }
 
         try {
@@ -670,10 +677,10 @@ export function initExporters({
             canvas.height = 512;
         } else if (resVal === 1920) {
             canvas.width = 1920;
-            canvas.height = state.showText ? 928 : 704;
+            canvas.height = getScaledHeight(1920, state);
         } else {
             canvas.width = 1200;
-            canvas.height = state.showText ? 580 : 440;
+            canvas.height = getScaledHeight(1200, state);
         }
         const ctx = canvas.getContext('2d', { alpha: true });
         let recorder = null;
@@ -688,6 +695,7 @@ export function initExporters({
             console.error('[SOLOPASS] MediaRecorder init failed:', err);
             btn.disabled = false;
             btn.innerHTML = origHtml;
+            resumePlayback();
             showToast('Unable to initialize .WEBM recorder', 'error');
             return;
         }
@@ -740,23 +748,59 @@ export function initExporters({
 
     document.getElementById('exportAnimatedSvgBtn')?.addEventListener('click', () => {
         const timeline = getMotionTimeline();
-        const width = 600;
-        const height = state.showText ? 290 : 220;
-        const cx = width / 2;
-        const cy = state.showText ? 105 : 110;
+        const { width, height, cx, cy } = getSvgDimensions(state);
         const seedCode = encodeStateToCode(state);
         const safeTitle = escapeXml(state.brandText || 'SOLOPASS');
         const timelineJson = JSON.stringify(timeline).replace(/</g, '\\u003c');
         const hasTriple = state.tripleWing || timeline.keyframes.some(k => k.state && k.state.tripleWing);
+        const hasInnerRing = (state.innerRingRadius || 0) > 0 || timeline.keyframes.some(k => k.state && (k.state.innerRingRadius || 0) > 0);
         const styleMode = state.visualStyle || 'classic';
+        const strokePaint = (state.useGradient || styleMode === 'plasma' || styleMode === 'holographic') ? 'url(#solopassGrad)' : state.strokeColor;
         const filterAttr = styleMode === 'minimal' ? '' : 'filter="url(#neonGlow)"';
         const hasFlow = (state.energyFlow || 0) > 0 || timeline.keyframes.some(k => k.state && (k.state.energyFlow || 0) > 0);
+        const hasBloom = styleMode === 'bloom' || timeline.keyframes.some(k => k.state && k.state.visualStyle === 'bloom');
+        const hasGlitch = styleMode === 'glitch' || timeline.keyframes.some(k => k.state && k.state.visualStyle === 'glitch');
+        const hasCoreHighlight = styleMode === 'plasma' || styleMode === 'holographic' || timeline.keyframes.some(k => k.state && (k.state.visualStyle === 'plasma' || k.state.visualStyle === 'holographic'));
         const gradStops = styleMode === 'holographic'
             ? `<stop id="gStop1" offset="0%" stop-color="${state.strokeColor}" /><stop offset="30%" stop-color="#38bdf8" /><stop id="gStop2" offset="55%" stop-color="#f472b6" /><stop offset="80%" stop-color="#a78bfa" /><stop id="gStop3" offset="100%" stop-color="${state.secondaryColor}" />`
             : styleMode === 'plasma'
                 ? `<stop id="gStop1" offset="0%" stop-color="${state.strokeColor}" /><stop offset="35%" stop-color="#ffffff" stop-opacity="0.95" /><stop id="gStop2" offset="68%" stop-color="${state.secondaryColor}" /><stop id="gStop3" offset="100%" stop-color="${state.strokeColor}" />`
                 : `<stop id="gStop1" offset="0%" stop-color="${state.strokeColor}" /><stop id="gStop2" offset="50%" stop-color="${state.secondaryColor}" /><stop id="gStop3" offset="100%" stop-color="${state.strokeColor}" />`;
+        const initInnerR = (state.innerRingRadius || 0) > 0 ? Math.max(4, Math.min(state.circleRadius - 4, state.innerRingRadius)) : 0;
+        const innerRingEl = hasInnerRing
+            ? `\n    <circle id="cInnerRing" cx="${cx}" cy="${cy}" r="${initInnerR}" stroke-width="${Math.max(1.5, state.ringStrokeWidth * 0.45).toFixed(1)}" stroke-opacity="0.75" fill="none"${initInnerR > 0 ? '' : ' style="display:none"'} />`
+            : '';
+        const coreHighlightEl = hasCoreHighlight
+            ? `\n    <circle id="coreHighlight" cx="${cx}" cy="${cy}" r="${state.circleRadius}" stroke="#ffffff" stroke-opacity="0.38" stroke-width="${Math.max(1, state.ringStrokeWidth * 0.28).toFixed(1)}" fill="none"${(styleMode === 'plasma' || styleMode === 'holographic') ? '' : ' style="display:none"'} />`
+            : '';
+        const glitchLayersEl = hasGlitch ? `
+  <g id="glitchCyan" transform="translate(-3.5 0)" opacity="0.58" fill="none" stroke="#22d3ee" stroke-linecap="${state.lineCap}" stroke-linejoin="round"${styleMode === 'glitch' ? '' : ' style="display:none"'}>
+    <circle id="gcRing" cx="${cx}" cy="${cy}" r="${state.circleRadius}" stroke-width="${state.ringStrokeWidth}" />
+    <g id="gclWings"><path id="gclTop" stroke-width="${state.wingStrokeWidth}" /><path id="gclBot" stroke-width="${state.wingStrokeWidth}" /></g>
+    <g id="gcrWings"><path id="gcrTop" stroke-width="${state.wingStrokeWidth}" /><path id="gcrBot" stroke-width="${state.wingStrokeWidth}" /></g>
+  </g>
+  <g id="glitchMagenta" transform="translate(3.5 0)" opacity="0.58" fill="none" stroke="#f43f5e" stroke-linecap="${state.lineCap}" stroke-linejoin="round"${styleMode === 'glitch' ? '' : ' style="display:none"'}>
+    <circle id="gmRing" cx="${cx}" cy="${cy}" r="${state.circleRadius}" stroke-width="${state.ringStrokeWidth}" />
+    <g id="gmlWings"><path id="gmlTop" stroke-width="${state.wingStrokeWidth}" /><path id="gmlBot" stroke-width="${state.wingStrokeWidth}" /></g>
+    <g id="gmrWings"><path id="gmrTop" stroke-width="${state.wingStrokeWidth}" /><path id="gmrBot" stroke-width="${state.wingStrokeWidth}" /></g>
+  </g>` : '';
+        const wordmarkEl = state.showText ? `
+  <text id="wordmarkText" x="${cx}" y="${cy + state.circleRadius + (state.textOffsetY || 58)}" text-anchor="middle" fill="${strokePaint}" font-family="'Space Grotesk', 'Inter', sans-serif" font-weight="700" font-size="${state.fontSize}" letter-spacing="${state.letterSpacing}" ${filterAttr}>${safeTitle}</text>` : '';
+        const ctaRaw = (state.encodedMessage && state.encodedMessage.trim()) ? state.encodedMessage.trim() : (state.brandText || 'SOLOPASS');
+        const ctaText = escapeXml(ctaRaw.slice(0, 32));
+        const pillW = Math.max(150, Math.min(460, ctaText.length * 10 + 44));
+        const pillY = state.showText ? (cy + state.circleRadius + (state.textOffsetY || 58) + 18) : (cy + state.circleRadius + 34);
+        const lowerThirdEl = state.showLowerThird ? `
+  <g id="lowerThirdGroup">
+    <rect id="ltRect" x="${cx - pillW / 2}" y="${pillY}" width="${pillW}" height="32" rx="16" fill="#0d0d16" fill-opacity="0.86" stroke="${strokePaint}" stroke-width="1.5" />
+    <circle id="ltDot" cx="${cx - pillW / 2 + 16}" cy="${pillY + 16}" r="4" fill="${state.secondaryColor || '#38bdf8'}" />
+    <text id="ltText" x="${cx + 6}" y="${pillY + 20.5}" text-anchor="middle" fill="#f8fafc" font-family="'JetBrains Mono', 'Inter', monospace" font-weight="600" font-size="12.5" letter-spacing="1.6">${ctaText}</text>
+  </g>` : '';
 
+        const bloomOuterBlur = hasBloom
+            ? `\n      <feGaussianBlur id="glowBOuter" stdDeviation="${Math.min(42, state.glowBlur * 1.65).toFixed(1)}" result="blurOuter" />`
+            : '';
+        const bloomOuterMerge = hasBloom ? '<feMergeNode in="blurOuter" />' : '';
         const animatedSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" role="img" aria-label="${safeTitle} Animated Vector Emblem" data-solopass-seed="${seedCode}">
   <title>${safeTitle} Animated Vector Emblem</title>
   <metadata id="spmotion-data">${escapeXml(JSON.stringify(timeline))}</metadata>
@@ -764,31 +808,31 @@ export function initExporters({
     <linearGradient id="solopassGrad" gradientUnits="userSpaceOnUse" x1="60" y1="0" x2="540" y2="0" gradientTransform="rotate(${state.gradAngle || 0} ${cx} ${cy})">
       ${gradStops}
     </linearGradient>
-    <filter id="neonGlow" x="-35%" y="-35%" width="170%" height="170%">
+    <filter id="neonGlow" x="-45%" y="-45%" width="190%" height="190%">${bloomOuterBlur}
       <feGaussianBlur id="glowB1" stdDeviation="${state.glowBlur}" result="blur1" />
       <feGaussianBlur id="glowB2" stdDeviation="${(state.glowBlur * 0.45).toFixed(1)}" result="blur2" />
       <feComponentTransfer in="blur1" result="fadeBlur1">
         <feFuncA id="glowAlpha" type="linear" slope="${state.glowOpacity}" />
       </feComponentTransfer>
-      <feMerge><feMergeNode in="fadeBlur1" /><feMergeNode in="blur2" /><feMergeNode in="SourceGraphic" /></feMerge>
+      <feMerge>${bloomOuterMerge}<feMergeNode in="fadeBlur1" /><feMergeNode in="blur2" /><feMergeNode in="SourceGraphic" /></feMerge>
     </filter>
-  </defs>
-  <g id="emblemGroup" ${filterAttr} fill="none" stroke="${(state.useGradient || styleMode === 'plasma' || styleMode === 'holographic') ? 'url(#solopassGrad)' : state.strokeColor}" stroke-linecap="${state.lineCap}" stroke-linejoin="round">
-    <circle id="cRing" cx="${cx}" cy="${cy}" r="${state.circleRadius}" stroke-width="${state.ringStrokeWidth}" fill="${state.strokeColor}" fill-opacity="${state.ringFillOpacity}" />
+  </defs>${glitchLayersEl}
+  <g id="emblemGroup" ${filterAttr} fill="none" stroke="${strokePaint}" stroke-linecap="${state.lineCap}" stroke-linejoin="round">
+    <circle id="cRing" cx="${cx}" cy="${cy}" r="${state.circleRadius}" stroke-width="${state.ringStrokeWidth}" fill="${state.strokeColor}" fill-opacity="${state.ringFillOpacity}" />${innerRingEl}${coreHighlightEl}
     <g id="lWings"><path id="lTop" stroke-width="${state.wingStrokeWidth}" /><path id="lBot" stroke-width="${state.wingStrokeWidth}" />${hasTriple ? `<path id="l3" stroke-width="${Math.max(2, state.wingStrokeWidth * 0.85)}" />` : ''}</g>
     <g id="rWings"><path id="rTop" stroke-width="${state.wingStrokeWidth}" /><path id="rBot" stroke-width="${state.wingStrokeWidth}" />${hasTriple ? `<path id="r3" stroke-width="${Math.max(2, state.wingStrokeWidth * 0.85)}" />` : ''}</g>
   </g>${hasFlow ? `
   <g id="flowGroup" opacity="0.7" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-dasharray="18 32" stroke-dashoffset="0">
     <g id="flWings"><path id="flTop" stroke-width="2" /><path id="flBot" stroke-width="1.8" /></g>
     <g id="frWings"><path id="frTop" stroke-width="2" /><path id="frBot" stroke-width="1.8" /></g>
-  </g>` : ''}
+  </g>` : ''}${wordmarkEl}${lowerThirdEl}
   <script><![CDATA[
     (function(){
       var tl = ${timelineJson};
       var kfs = tl.keyframes || [];
       if (kfs.length < 2) return;
-      var keys = ['circleRadius','ringStrokeWidth','ringFillOpacity','ringGapDeg','ringRotate','wingStrokeWidth','wingGap','topWingLen','botWingLen','wingSpacing','wingOffsetY','botInnerInset','wingAngle','wingCurve','wingBalance','glowBlur','glowOpacity','gradAngle','energyFlow'];
-      var cx = ${cx}, cy = ${cy}, dur = (tl.durationSec || 3) * 1000;
+      var keys = ['circleRadius','ringStrokeWidth','ringFillOpacity','ringGapDeg','ringRotate','innerRingRadius','wingStrokeWidth','wingGap','topWingLen','botWingLen','wingSpacing','wingOffsetY','botInnerInset','wingAngle','wingCurve','wingBalance','glowBlur','glowOpacity','gradAngle','energyFlow','textOffsetY'];
+      var cx = ${cx}, cy = ${cy}, hasText = ${Boolean(state.showText)}, dur = (tl.durationSec || 3) * 1000;
       var svg = document.documentElement;
       function ease(t, c){
         if(c==='step') return t>=1?1:0;
@@ -819,7 +863,10 @@ export function initExporters({
           a = kfs[idx].state; b = kfs[idx + 1].state;
         }
         keys.forEach(function(k){var v1=typeof a[k]==='number'?a[k]:0,v2=typeof b[k]==='number'?b[k]:v1;s[k]=v1+(v2-v1)*lt;});
+        var activeStyle = (lt < 0.5 ? a.visualStyle : b.visualStyle) || 'classic';
+        var useGrad = Boolean(lt < 0.5 ? a.useGradient : b.useGradient) || activeStyle === 'plasma' || activeStyle === 'holographic';
         var c1 = lerpC(a.strokeColor, b.strokeColor, lt), c2 = lerpC(a.secondaryColor, b.secondaryColor, lt);
+        var activePaint = useGrad ? 'url(#solopassGrad)' : c1;
         var gradEl = svg.getElementById('solopassGrad');
         if (gradEl) gradEl.setAttribute('gradientTransform', 'rotate(' + (s.gradAngle || 0).toFixed(1) + ' ' + cx + ' ' + cy + ')');
         var r = s.circleRadius, gap = s.wingGap, bal = (s.wingBalance || 0) / 100, hs = s.wingSpacing / 2, oy = s.wingOffsetY, ins = s.botInnerInset;
@@ -829,13 +876,31 @@ export function initExporters({
         var cRing = svg.getElementById('cRing');
         cRing.setAttribute('r', r.toFixed(2)); cRing.setAttribute('stroke-width', s.ringStrokeWidth.toFixed(2));
         cRing.setAttribute('fill', c1); cRing.setAttribute('fill-opacity', s.ringFillOpacity.toFixed(3));
+        var cInner = svg.getElementById('cInnerRing');
+        if (cInner) {
+          var ir = (s.innerRingRadius || 0) > 0 ? Math.max(4, Math.min(r - 4, s.innerRingRadius)) : 0;
+          cInner.style.display = ir > 0 ? '' : 'none';
+          if (ir > 0) { cInner.setAttribute('r', ir.toFixed(2)); cInner.setAttribute('stroke-width', Math.max(1.5, s.ringStrokeWidth * 0.45).toFixed(1)); }
+        }
+        var chEl = svg.getElementById('coreHighlight');
+        if (chEl) {
+          var showCh = activeStyle === 'plasma' || activeStyle === 'holographic';
+          chEl.style.display = showCh ? '' : 'none';
+          if (showCh) { chEl.setAttribute('r', r.toFixed(2)); chEl.setAttribute('stroke-width', Math.max(1, s.ringStrokeWidth * 0.28).toFixed(1)); }
+        }
         var gf = Math.max(0, Math.min(0.45, s.ringGapDeg / 360)), circ = 2 * Math.PI * r;
         if (gf > 0) { cRing.setAttribute('stroke-dasharray', (circ*(1-gf)).toFixed(2)+' '+(circ*gf).toFixed(2)); cRing.setAttribute('transform', 'rotate('+(s.ringRotate+s.ringGapDeg/2).toFixed(1)+' '+cx+' '+cy+')'); }
         else { cRing.removeAttribute('stroke-dasharray'); cRing.removeAttribute('transform'); }
-        svg.getElementById('lTop').setAttribute('d', qPath(cx-r-gap, ty, cx-r-gap-ltLen, ty, s.wingCurve));
-        svg.getElementById('lBot').setAttribute('d', qPath(cx-r-gap-ins, by, cx-r-gap-ins-lbLen, by, s.wingCurve*0.75));
-        svg.getElementById('rTop').setAttribute('d', qPath(cx+r+gap, ty, cx+r+gap+rtLen, ty, s.wingCurve));
-        svg.getElementById('rBot').setAttribute('d', qPath(cx+r+gap+ins, by, cx+r+gap+ins+rbLen, by, s.wingCurve*0.75));
+        var dLT = qPath(cx-r-gap, ty, cx-r-gap-ltLen, ty, s.wingCurve);
+        var dLB = qPath(cx-r-gap-ins, by, cx-r-gap-ins-lbLen, by, s.wingCurve*0.75);
+        var dRT = qPath(cx+r+gap, ty, cx+r+gap+rtLen, ty, s.wingCurve);
+        var dRB = qPath(cx+r+gap+ins, by, cx+r+gap+ins+rbLen, by, s.wingCurve*0.75);
+        var trL = 'rotate('+(-s.wingAngle).toFixed(2)+' '+cx+' '+(cy+oy).toFixed(1)+')';
+        var trR = 'rotate('+(s.wingAngle).toFixed(2)+' '+cx+' '+(cy+oy).toFixed(1)+')';
+        svg.getElementById('lTop').setAttribute('d', dLT);
+        svg.getElementById('lBot').setAttribute('d', dLB);
+        svg.getElementById('rTop').setAttribute('d', dRT);
+        svg.getElementById('rBot').setAttribute('d', dRB);
         var l3El = svg.getElementById('l3'), r3El = svg.getElementById('r3');
         if (l3El && r3El) {
           var show3 = (lt < 0.5 ? a.tripleWing : b.tripleWing);
@@ -846,26 +911,65 @@ export function initExporters({
             r3El.setAttribute('d', qPath(cx+r+gap+i3, y3, cx+r+gap+i3+Math.max(12,rbLen*0.62), y3, s.wingCurve*0.5));
           }
         }
-        svg.getElementById('lWings').setAttribute('transform', 'rotate('+(-s.wingAngle).toFixed(2)+' '+cx+' '+(cy+oy).toFixed(1)+')');
-        svg.getElementById('rWings').setAttribute('transform', 'rotate('+(s.wingAngle).toFixed(2)+' '+cx+' '+(cy+oy).toFixed(1)+')');
+        svg.getElementById('lWings').setAttribute('transform', trL);
+        svg.getElementById('rWings').setAttribute('transform', trR);
         svg.getElementById('gStop1').setAttribute('stop-color', c1); svg.getElementById('gStop2').setAttribute('stop-color', c2); svg.getElementById('gStop3').setAttribute('stop-color', c1);
-        svg.getElementById('emblemGroup').setAttribute('stroke', (lt<0.5?a.useGradient:b.useGradient) ? 'url(#solopassGrad)' : c1);
+        var eg = svg.getElementById('emblemGroup');
+        eg.setAttribute('stroke', activePaint);
+        if (activeStyle === 'minimal') eg.removeAttribute('filter'); else eg.setAttribute('filter', 'url(#neonGlow)');
         svg.getElementById('glowB1').setAttribute('stdDeviation', s.glowBlur.toFixed(1));
         svg.getElementById('glowB2').setAttribute('stdDeviation', (s.glowBlur*0.45).toFixed(1));
         svg.getElementById('glowAlpha').setAttribute('slope', s.glowOpacity.toFixed(2));
+        var gbo = svg.getElementById('glowBOuter');
+        if (gbo) gbo.setAttribute('stdDeviation', activeStyle === 'bloom' ? Math.min(42, s.glowBlur * 1.65).toFixed(1) : '0');
+        var gc = svg.getElementById('glitchCyan'), gm = svg.getElementById('glitchMagenta');
+        if (gc && gm) {
+          var showG = activeStyle === 'glitch';
+          gc.style.display = showG ? '' : 'none';
+          gm.style.display = showG ? '' : 'none';
+          if (showG) {
+            var jx = 2.5 + Math.sin(prog * Math.PI * 12) * 1.8;
+            gc.setAttribute('transform', 'translate(' + (-jx).toFixed(1) + ' 0)');
+            gm.setAttribute('transform', 'translate(' + jx.toFixed(1) + ' 0)');
+            svg.getElementById('gcRing').setAttribute('r', r.toFixed(2));
+            svg.getElementById('gmRing').setAttribute('r', r.toFixed(2));
+            svg.getElementById('gclTop').setAttribute('d', dLT); svg.getElementById('gclBot').setAttribute('d', dLB);
+            svg.getElementById('gcrTop').setAttribute('d', dRT); svg.getElementById('gcrBot').setAttribute('d', dRB);
+            svg.getElementById('gclWings').setAttribute('transform', trL); svg.getElementById('gcrWings').setAttribute('transform', trR);
+            svg.getElementById('gmlTop').setAttribute('d', dLT); svg.getElementById('gmlBot').setAttribute('d', dLB);
+            svg.getElementById('gmrTop').setAttribute('d', dRT); svg.getElementById('gmrBot').setAttribute('d', dRB);
+            svg.getElementById('gmlWings').setAttribute('transform', trL); svg.getElementById('gmrWings').setAttribute('transform', trR);
+          }
+        }
         var fg = svg.getElementById('flowGroup');
         if (fg) {
           var fa = s.energyFlow || 0;
           fg.style.display = fa > 0 ? '' : 'none';
           if (fa > 0) {
             fg.setAttribute('stroke-dashoffset', (-prog * 160).toFixed(1));
-            svg.getElementById('flTop').setAttribute('d', svg.getElementById('lTop').getAttribute('d'));
-            svg.getElementById('flBot').setAttribute('d', svg.getElementById('lBot').getAttribute('d'));
-            svg.getElementById('frTop').setAttribute('d', svg.getElementById('rTop').getAttribute('d'));
-            svg.getElementById('frBot').setAttribute('d', svg.getElementById('rBot').getAttribute('d'));
-            svg.getElementById('flWings').setAttribute('transform', svg.getElementById('lWings').getAttribute('transform'));
-            svg.getElementById('frWings').setAttribute('transform', svg.getElementById('rWings').getAttribute('transform'));
+            svg.getElementById('flTop').setAttribute('d', dLT);
+            svg.getElementById('flBot').setAttribute('d', dLB);
+            svg.getElementById('frTop').setAttribute('d', dRT);
+            svg.getElementById('frBot').setAttribute('d', dRB);
+            svg.getElementById('flWings').setAttribute('transform', trL);
+            svg.getElementById('frWings').setAttribute('transform', trR);
           }
+        }
+        var wm = svg.getElementById('wordmarkText');
+        var tOffY = (s.textOffsetY || 58);
+        if (wm) {
+          wm.setAttribute('y', (cy + r + tOffY).toFixed(1));
+          wm.setAttribute('fill', activePaint);
+          if (activeStyle === 'minimal') wm.removeAttribute('filter'); else wm.setAttribute('filter', 'url(#neonGlow)');
+        }
+        var ltRect = svg.getElementById('ltRect'), ltDot = svg.getElementById('ltDot'), ltText = svg.getElementById('ltText');
+        if (ltRect && ltDot && ltText) {
+          var py = hasText ? (cy + r + tOffY + 18) : (cy + r + 34);
+          ltRect.setAttribute('y', py.toFixed(1));
+          ltRect.setAttribute('stroke', activePaint);
+          ltDot.setAttribute('cy', (py + 16).toFixed(1));
+          ltDot.setAttribute('fill', c2);
+          ltText.setAttribute('y', (py + 20.5).toFixed(1));
         }
         requestAnimationFrame(frame);
       }
@@ -900,7 +1004,7 @@ export function initExporters({
             canvas.height = 512;
         } else {
             canvas.width = 900;
-            canvas.height = state.showText ? 435 : 330;
+            canvas.height = getScaledHeight(900, state);
         }
         const ctx = canvas.getContext('2d', { alpha: true });
         const fps = 24;
@@ -916,6 +1020,7 @@ export function initExporters({
                     : rawProg;
                 await renderTimelineFrameToCanvas(canvas, ctx, prog, 'transparent', bugPos, timeline);
                 const pngBlob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+                if (!pngBlob) throw new Error(`Failed to encode PNG frame ${f}`);
                 const buf = new Uint8Array(await pngBlob.arrayBuffer());
                 zipEntries.push({
                     name: `frame_${String(f).padStart(3, '0')}.png`,
@@ -1145,7 +1250,7 @@ export function initExporters({
         }
         const isBeacon = timeline?.easing === 'step' && typeof state._clockBit === 'number';
         const opticalGridMarkup = isBeacon && window.SoloSyncGrid?.generateGridMarkup
-            ? window.SoloSyncGrid.generateGridMarkup(600, state.showText ? 290 : 220, state._clockBit, 0)
+            ? window.SoloSyncGrid.generateGridMarkup(600, (state.showText || state.showLowerThird) ? 290 : 220, state._clockBit, 0)
             : '';
         inner.innerHTML = generateSVGString(state, { forExport: false, includeGuides: false, opticalGridMarkup });
 
@@ -1158,7 +1263,7 @@ export function initExporters({
             if (bugPos !== 'centered') dimsEl.textContent = '1280×720 16:9';
             else if (resVal === 1920) dimsEl.textContent = '1920×1080 HD';
             else if (resVal === 512) dimsEl.textContent = '512×512 Sq';
-            else dimsEl.textContent = `1800×${state.showText ? 870 : 660}`;
+            else dimsEl.textContent = `1800×${getScaledHeight(1800, state)}`;
         }
         if (durEl) durEl.textContent = `${Number(timeline?.durationSec || 3).toFixed(1)}s · ${timeline?.keyframes?.length || 0} KF`;
         if (ctaEl) ctaEl.textContent = state.showLowerThird ? (state.encodedMessage || state.brandText || 'On') : 'Off';
@@ -1244,8 +1349,9 @@ export function initExporters({
                 img.src = url;
             });
             const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+            if (!blob) throw new Error('Failed to encode SVG to PNG blob');
             const buf = await blob.arrayBuffer();
-            return embedSeed ? injectPngTextChunk(buf, 'solopass', encodeStateToCode(state)) : new Uint8Array(buf);
+            return embedSeed ? injectPngTextChunk(buf, 'solopass-seed', encodeStateToCode(state)) : new Uint8Array(buf);
         } finally {
             URL.revokeObjectURL(url);
         }
@@ -1270,13 +1376,13 @@ export function initExporters({
             const exportSvg = generateSVGString(state, { forExport: true, includeGuides: false });
             const iconSvg = generateSVGString({ ...state, showText: false }, { forExport: true, includeGuides: false });
 
-            const pngBytes = await renderSvgToPngUint8(exportSvg, 1800, state.showText ? 870 : 660, 'transparent', true);
+            const pngBytes = await renderSvgToPngUint8(exportSvg, 1800, getScaledHeight(1800, state), 'transparent', true);
             const iconBg = state.bgColor !== 'transparent' ? state.bgColor : '#0d0d16';
             const iconBytes = await renderSvgToPngUint8(iconSvg, 512, 512, iconBg, true);
 
             // Render compact animated GIF for pack
             canvas.width = bugPos !== 'centered' ? 640 : 600;
-            canvas.height = bugPos !== 'centered' ? 360 : (state.showText ? 290 : 220);
+            canvas.height = bugPos !== 'centered' ? 360 : getScaledHeight(600, state);
             const gifBytes = await renderTimelineToGifBytes(canvas, timeline, bgFill, bugPos, {
                 fps: 16,
                 maxFrames: 64,

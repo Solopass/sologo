@@ -2,9 +2,10 @@
  * AI Studio Co-Pilot (Local OpenAI-compatible server + explicit heuristic fallback),
  * AI Themes / Vault Modal, and window.SOLOPASS_API automation bridge.
  */
-import { state, escapeXml } from '../core/state.js';
-import { encodeStateToCode, decodeCodeToState } from '../core/seed.js';
+import { state, DEFAULTS, PRESETS, ANIMATABLE_KEYS, escapeXml } from '../core/state.js';
+import { encodeStateToCode, decodeCodeToState, sanitizeStatePatch } from '../core/seed.js';
 import { encodeMessageToState } from '../core/cipher.js';
+import { buildStealthMessageTimeline, buildBeaconMessageTimeline } from '../core/message-motion.js';
 import { applyLocksToState, getLockedSummaryLabel } from '../core/locks.js';
 import { generateSVGString } from '../core/geometry.js';
 import { render, syncInputsFromState, showToast } from '../ui/render.js';
@@ -33,6 +34,9 @@ export function initCopilot({
         getIsMorphLoopActive,
         stopTimelinePlayback,
         stopSmoothMorphLoop,
+        stopIdleBehavior,
+        setIdleMode,
+        applyMotionPreset,
         applyInterpolatedTimeline,
         captureAnimatableSnapshot,
         renderKeyframeStrip
@@ -439,42 +443,170 @@ Start and end smoothly if looping.`;
         if (e.target.id === 'aiPresetsModal') aiPresetsModal.classList.add('hidden');
     });
 
-    // Programmatic Agent Bridge
+    // Programmatic Agent Bridge (safe while user is watching or automated)
+    const syncPhraseInputs = (msg) => {
+        const val = msg || '';
+        const cipherInput = document.getElementById('cipherMessageInput');
+        const motionPhrase = document.getElementById('motionPhraseInput');
+        if (cipherInput) cipherInput.value = val;
+        if (motionPhrase) motionPhrase.value = val;
+    };
+
+    const stopActiveAnimations = () => {
+        if (getIsTimelinePlaying()) stopTimelinePlayback();
+        if (getIsMorphLoopActive()) stopSmoothMorphLoop(true);
+        stopIdleBehavior?.(false);
+    };
+
+    const VISUAL_STYLES = ['classic', 'plasma', 'holographic', 'glitch', 'bloom', 'minimal', 'aggressive'];
+    const MOTION_STYLES = ['cyberMorph', 'plasmaPulse', 'holoScan', 'glitchCipher', 'beacon'];
+    const IDLE_MODES = ['none', 'pulse', 'orbit', 'flow'];
+    const WORKSPACE_MODES = ['design', 'motion', 'lab', 'export'];
+    const MOTION_PRESETS = ['idlePulse', 'powerUp', 'scan', 'spinExpand', 'glitchBurst', 'stingerPopIn', 'stingerSlideOut', 'stingerBugPulse', 'smoothMorphLoop'];
+
+    const changeListeners = new Set();
+    const notifyChange = (type, detail = {}) => {
+        const snapshot = { type, seed: encodeStateToCode(state), state: { ...state }, ...detail };
+        for (const fn of changeListeners) {
+            try { fn(snapshot); } catch {}
+        }
+    };
+
     window.SOLOPASS_API = {
         getState: () => ({ ...state }),
         setState: (patch) => {
-            Object.assign(state, patch || {});
+            if (!patch || typeof patch !== 'object' || Array.isArray(patch)) return encodeStateToCode(state);
+            const cleanPatch = sanitizeStatePatch(patch);
+            stopActiveAnimations();
+            Object.assign(state, cleanPatch);
+            if ('encodedMessage' in cleanPatch) syncPhraseInputs(state.encodedMessage);
             syncInputsFromState();
             render();
             pushHistory();
+            notifyChange('setState', { patch: cleanPatch });
             return encodeStateToCode(state);
         },
+        reset: () => {
+            stopActiveAnimations();
+            state.encodedMessage = '';
+            syncPhraseInputs('');
+            Object.assign(state, PRESETS.reference);
+            syncInputsFromState();
+            render();
+            pushHistory();
+            notifyChange('reset');
+            return encodeStateToCode(state);
+        },
+        listPresets: () => Object.keys(PRESETS),
+        applyPreset: (name) => {
+            const preset = PRESETS[name];
+            if (!preset) return false;
+            stopActiveAnimations();
+            Object.assign(state, preset);
+            syncInputsFromState();
+            render();
+            pushHistory();
+            notifyChange('applyPreset', { preset: name });
+            return true;
+        },
+        setMode: (mode) => {
+            if (!WORKSPACE_MODES.includes(mode)) return false;
+            const btn = document.querySelector(`.workspace-mode-btn[data-workspace-mode="${mode}"]`);
+            if (!btn) return false;
+            btn.click();
+            notifyChange('setMode', { mode });
+            return true;
+        },
         encodeCipher: (msg) => {
-            const cipherInput = document.getElementById('cipherMessageInput');
-            if (cipherInput) cipherInput.value = msg || '';
+            stopActiveAnimations();
             const res = encodeMessageToState(msg, state);
             if (res.ok) {
+                syncPhraseInputs(res.message);
                 syncInputsFromState();
                 render();
                 pushHistory();
+                notifyChange('encodeCipher', { message: res.message });
             }
             return encodeStateToCode(state);
         },
+        animateMessage: (msg, style = 'cyberMorph', { autoplay = true } = {}) => {
+            const res = style === 'beacon'
+                ? buildBeaconMessageTimeline(msg, state, { anchorState: state })
+                : buildStealthMessageTimeline(msg, state, { style, anchorState: state });
+            if (!res.ok) return res;
+            stopActiveAnimations();
+            state.encodedMessage = res.message;
+            syncPhraseInputs(res.message);
+            setMotionTimeline(res.timeline);
+            syncInputsFromState();
+            render();
+            pushHistory();
+            if (autoplay) {
+                document.getElementById('modeBtnMotion')?.click();
+                document.getElementById('playTimelineBtn')?.click();
+            }
+            notifyChange('animateMessage', { message: res.message, style });
+            return res;
+        },
+        applyMotionPreset: (name) => {
+            if (!MOTION_PRESETS.includes(name) || typeof applyMotionPreset !== 'function') return false;
+            applyMotionPreset(name);
+            notifyChange('applyMotionPreset', { preset: name });
+            return true;
+        },
+        setIdleMode: (mode) => {
+            if (!IDLE_MODES.includes(mode) || typeof setIdleMode !== 'function') return false;
+            setIdleMode(mode);
+            notifyChange('setIdleMode', { mode });
+            return true;
+        },
+        generateAiMotion: (prompt) => generateAiMotion(prompt),
+        exportGif: () => {
+            const btn = document.getElementById('exportGifBtn');
+            if (!btn) return false;
+            btn.click();
+            return true;
+        },
+        exportBrandPack: () => {
+            const btn = document.getElementById('exportBrandPackBtn');
+            if (!btn) return false;
+            btn.click();
+            return true;
+        },
+        onChange: (fn) => {
+            if (typeof fn !== 'function') return () => {};
+            changeListeners.add(fn);
+            return () => changeListeners.delete(fn);
+        },
+        getSchema: () => ({
+            defaults: { ...DEFAULTS },
+            animatableKeys: [...ANIMATABLE_KEYS],
+            presets: Object.keys(PRESETS),
+            visualStyles: [...VISUAL_STYLES],
+            motionStyles: [...MOTION_STYLES],
+            idleModes: [...IDLE_MODES],
+            modes: [...WORKSPACE_MODES],
+            motionPresets: [...MOTION_PRESETS]
+        }),
         getSeed: () => encodeStateToCode(state),
         loadSeed: (seed) => {
             const ok = decodeCodeToState(seed, state);
             if (ok) {
-                const cipherInput = document.getElementById('cipherMessageInput');
-                if (cipherInput) cipherInput.value = state.encodedMessage || '';
+                stopActiveAnimations();
+                syncPhraseInputs(state.encodedMessage);
                 syncInputsFromState();
                 render();
                 pushHistory();
+                notifyChange('loadSeed');
             }
             return ok;
         },
         setTimeline: (timelineObj) => {
-            if (!timelineObj || !Array.isArray(timelineObj.keyframes)) return false;
+            if (!timelineObj || !Array.isArray(timelineObj.keyframes) || timelineObj.keyframes.length < 2) return false;
+            stopActiveAnimations();
             setMotionTimeline(timelineObj);
+            pushHistory();
+            notifyChange('setTimeline');
             return true;
         },
         getTimeline: () => JSON.parse(JSON.stringify(getMotionTimeline())),

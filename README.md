@@ -79,15 +79,43 @@ Then open [http://127.0.0.1:8765/](http://127.0.0.1:8765/) in your browser. It a
 - Best results require `15–30 cm` distance, steady framing so all 4 calibration corners remain visible, and moderate screen brightness.
 - If camera permission is denied or hardware is unavailable, the modal surfaces the error directly; when tracking confidence drops below `40%`, a low-confidence warning banner prompts recalibration.
 
+## AI Automation (Live & Headless)
+
+- **Live in browser (`window.SOLOPASS_API`)**: Control the studio while watching it update (`getState`, `setState`, `reset`, `listPresets`, `applyPreset`, `setMode`, `encodeCipher`, `animateMessage`, `applyMotionPreset`, `setIdleMode`, `generateAiMotion`, `exportGif`, `exportBrandPack`, `onChange`, `getSchema`, `getSeed`, `loadSeed`, `getTimeline`, `setTimeline`, `playTimeline`, `pauseTimeline`, `exportSVG`). State-changing methods automatically stop active playback/morph loops so updates stick.
+- **Live AI-to-tab bridge (`bun cli.js serve`)**: Serves the app with an injected SSE relay (`/index.html`, `/__solopass/events`, `/__solopass/command`, `/__solopass/result`) so external tools can drive an open browser tab in real time.
+- **Headless CLI & MCP (`bun cli.js`)**:
+
+```bash
+bun cli.js serve --port 8765
+bun cli.js describe
+bun cli.js presets
+bun cli.js svg --preset plasma --lower-third --message "SUBSCRIBE" --out out.svg
+bun cli.js seed --encode --preset hologram
+bun cli.js cipher --message "ZERO TRUST" --out cipher.svg
+bun cli.js timeline --message "SOLOPASS" --style plasmaPulse --out loop.spmotion
+bun cli.js timeline --message "HI" --beacon --out beacon.spmotion
+bun cli.js gif --preset plasma --message "SOLOPASS" --out loop.gif   # optional Playwright
+bun cli.js pack --preset plasma --out brand-pack.zip                 # optional Playwright
+bun cli.js mcp
+bun cli.js test
+```
+
 ## Running Tests
 
 With the local HTTP server running, open:
 
 - [http://127.0.0.1:8765/tests/test.html](http://127.0.0.1:8765/tests/test.html)
 
-The browser test suite verifies:
+Or run the same suite headlessly with:
+
+```bash
+bun cli.js test
+```
+
+The test suite verifies:
 - `SP2-` seed encode -> decode round-trip state preservation
 - Graceful rejection of invalid/malformed seeds without mutating `targetState`
 - Deterministic cipher encoding for identical phrases
 - Group and per-slider lock enforcement
-- Valid SVG output from `generateSVGString()`
+- Valid SVG output across all presets, visual styles, and lower-third sizing
+- Easing curve endpoints and Message-to-Motion closed-loop choreography

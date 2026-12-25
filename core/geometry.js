@@ -4,16 +4,20 @@
 import { escapeXml } from './state.js';
 import { encodeStateToCode } from './seed.js';
 
+export function getSvgDimensions(s = {}) {
+    const expanded = Boolean(s.showText || s.showLowerThird);
+    const width = 600;
+    const height = expanded ? 290 : 220;
+    return { width, height, cx: width / 2, cy: expanded ? 105 : 110 };
+}
+
 export function generateSVGString(s, {
     forExport = false,
     includeGuides = false,
     isTimelinePlaying = false,
     opticalGridMarkup = ''
 } = {}) {
-    const width = 600;
-    const height = (s.showText || s.showLowerThird) ? 290 : 220;
-    const cx = width / 2;
-    const cy = (s.showText || s.showLowerThird) ? 105 : 110;
+    const { width, height, cx, cy } = getSvgDimensions(s);
 
     const r = s.circleRadius;
     const gap = s.wingGap;

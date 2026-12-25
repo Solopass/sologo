@@ -11,7 +11,7 @@ import {
     isKeyLocked,
     applyLocksToState
 } from '../core/locks.js';
-import { generateSVGString } from '../core/geometry.js';
+import { generateSVGString, getSvgDimensions } from '../core/geometry.js';
 import {
     els,
     render,
@@ -29,6 +29,7 @@ export function initControls({ timelineApi }) {
     const {
         getIsTimelinePlaying,
         getIsMorphLoopActive,
+        stopTimelinePlayback,
         stopSmoothMorphLoop
     } = timelineApi;
 
@@ -419,10 +420,7 @@ export function initControls({ timelineApi }) {
         const svgEl = els.svgStage.querySelector('svg');
         if (!svgEl) return;
         const rect = svgEl.getBoundingClientRect();
-        const viewW = 600;
-        const viewH = state.showText ? 290 : 220;
-        const cx = viewW / 2;
-        const cy = state.showText ? 105 : 110;
+        const { width: viewW, height: viewH, cx, cy } = getSvgDimensions(state);
         const svgX = ((e.clientX - rect.left) / rect.width) * viewW;
         const svgY = ((e.clientY - rect.top) / rect.height) * viewH;
 
@@ -439,12 +437,14 @@ export function initControls({ timelineApi }) {
         scheduleRender();
     });
 
-    window.addEventListener('pointerup', () => {
+    const endHandleDrag = () => {
         if (activeDragHandle) {
             activeDragHandle = null;
             pushHistory();
         }
-    });
+    };
+    window.addEventListener('pointerup', endHandleDrag);
+    window.addEventListener('pointercancel', endHandleDrag);
 
     initLabControls({ pushHistory, timelineApi });
 

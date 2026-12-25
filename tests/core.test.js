@@ -1,11 +1,11 @@
-import { DEFAULTS } from '../core/state.js';
-import { encodeStateToCode, decodeSeedDetailed, decodeCodeToState } from '../core/seed.js';
+import { DEFAULTS, PRESETS } from '../core/state.js';
+import { encodeStateToCode, decodeSeedDetailed, decodeCodeToState, sanitizeStatePatch } from '../core/seed.js';
 import { encodeMessageToState } from '../core/cipher.js';
 import { lockedGroups, lockedSliders, applyLocksToState } from '../core/locks.js';
-import { generateSVGString } from '../core/geometry.js';
+import { generateSVGString, getSvgDimensions } from '../core/geometry.js';
 import { applyEasingCurve } from '../animation/timeline.js';
 import { buildStealthMessageTimeline, buildBeaconMessageTimeline } from '../core/message-motion.js';
-import { buildZipBlob } from '../export/exporters.js';
+import { buildZipBlob, encodeGif89a } from '../export/exporters.js';
 
 function assert(cond, msg) {
     if (!cond) throw new Error(msg || 'Assertion failed');
@@ -212,6 +212,78 @@ export function runAllTests() {
         } finally {
             lockedGroups.colors = prevColors;
         }
+    });
+
+    test('All named presets render valid SVG and lower-third expands height without showText', () => {
+        for (const [name, preset] of Object.entries(PRESETS)) {
+            const svg = generateSVGString({ ...DEFAULTS, ...preset });
+            assert(svg.startsWith('<svg ') && svg.includes('</svg>'), `Preset ${name} outputs valid SVG`);
+        }
+        const ltSvg = generateSVGString({ ...DEFAULTS, showText: false, showLowerThird: true, encodedMessage: 'LIVE' });
+        assert(ltSvg.includes('viewBox="0 0 600 290"'), 'showLowerThird expands viewBox even when showText is false');
+        assert(ltSvg.includes('LIVE'), 'showLowerThird renders encodedMessage');
+    });
+
+    test('getSvgDimensions returns compact and expanded dimensions accurately', () => {
+        const compact = getSvgDimensions({ showText: false, showLowerThird: false });
+        assertEqual(compact.width, 600, 'compact width');
+        assertEqual(compact.height, 220, 'compact height');
+        assertEqual(compact.cx, 300, 'compact cx');
+        assertEqual(compact.cy, 110, 'compact cy');
+
+        const withText = getSvgDimensions({ showText: true, showLowerThird: false });
+        assertEqual(withText.height, 290, 'showText height');
+        assertEqual(withText.cy, 105, 'showText cy');
+
+        const withLt = getSvgDimensions({ showText: false, showLowerThird: true });
+        assertEqual(withLt.height, 290, 'showLowerThird height');
+        assertEqual(withLt.cy, 105, 'showLowerThird cy');
+    });
+
+    test('sanitizeStatePatch clamps numbers, validates colors, and rejects invalid types', () => {
+        const cleaned = sanitizeStatePatch({
+            glowBlur: 999,
+            circleRadius: 5,
+            strokeColor: '#38bdf8',
+            secondaryColor: 'not-a-color',
+            bgColor: 'transparent',
+            visualStyle: 'plasma',
+            lineCap: 'invalid',
+            energyFlow: null,
+            wingAngle: '',
+            topWingLen: true,
+            brandText: 'SOLOPASS'
+        });
+        assertEqual(cleaned.glowBlur, 50, 'glowBlur clamped to max 50');
+        assertEqual(cleaned.circleRadius, 10, 'circleRadius clamped to min 10');
+        assertEqual(cleaned.strokeColor, '#38bdf8', 'valid hex preserved');
+        assert(!('secondaryColor' in cleaned), 'invalid hex dropped');
+        assertEqual(cleaned.bgColor, 'transparent', 'transparent bgColor allowed');
+        assertEqual(cleaned.visualStyle, 'plasma', 'valid visualStyle preserved');
+        assert(!('lineCap' in cleaned), 'invalid lineCap dropped');
+        assert(!('energyFlow' in cleaned), 'null numeric rejected');
+        assert(!('wingAngle' in cleaned), 'empty string numeric rejected');
+        assert(!('topWingLen' in cleaned), 'boolean numeric rejected');
+        assertEqual(cleaned.brandText, 'SOLOPASS', 'string field preserved');
+
+        const arrRejected = sanitizeStatePatch([1, 2, 3]);
+        assertEqual(Object.keys(arrRejected).length, 0, 'array patch rejected to empty object');
+    });
+
+    test('encodeGif89a outputs valid GIF89a header and trailer bytes', () => {
+        const w = 2, h = 2;
+        const rgba = new Uint8ClampedArray(w * h * 4);
+        for (let i = 0; i < w * h; i++) {
+            rgba[i * 4] = 56;
+            rgba[i * 4 + 1] = 189;
+            rgba[i * 4 + 2] = 248;
+            rgba[i * 4 + 3] = 255;
+        }
+        const gif = encodeGif89a([{ rgba }], w, h, 10);
+        assert(gif instanceof Uint8Array && gif.length > 20, 'GIF bytes non-empty');
+        const header = String.fromCharCode(...gif.subarray(0, 6));
+        assertEqual(header, 'GIF89a', 'GIF89a magic header');
+        assertEqual(gif[gif.length - 1], 0x3b, 'GIF trailer byte 0x3b');
     });
 
     return results;

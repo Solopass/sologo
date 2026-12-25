@@ -30,6 +30,63 @@ const clampNum = (val, min, max, fallback) => {
     if (!Number.isFinite(n)) return fallback;
     return Math.max(min, Math.min(max, n));
 };
+const NUMERIC_RANGES = {
+    circleRadius: [10, 120, 44],
+    ringStrokeWidth: [1, 30, 7],
+    wingStrokeWidth: [1, 30, 7],
+    wingGap: [0, 120, 24],
+    topWingLen: [15, 260, 115],
+    botWingLen: [10, 260, 85],
+    wingSpacing: [4, 100, 24],
+    wingOffsetY: [-50, 50, 4],
+    botInnerInset: [-40, 60, 0],
+    wingAngle: [-45, 45, 0],
+    wingCurve: [-60, 60, 0],
+    glowBlur: [0, 50, 10],
+    glowOpacity: [0.05, 1, 1],
+    ringFillOpacity: [0, 1, 0],
+    fontSize: [10, 80, 30],
+    letterSpacing: [0, 40, 12],
+    wingBalance: [-50, 50, 0],
+    ringGapDeg: [0, 180, 0],
+    ringRotate: [-180, 180, 0],
+    innerRingRadius: [0, 60, 0],
+    textOffsetY: [20, 140, 58],
+    gradAngle: [-180, 180, 0],
+    energyFlow: [0, 100, 0],
+    wingLag: [0, 100, 0]
+};
+const HEX_COLORS = new Set(['strokeColor', 'secondaryColor', 'bgColor']);
+
+/**
+ * Sanitizes a partial state patch: clamps numeric ranges, validates #RRGGBB hexes,
+ * and rejects unknown visualStyle values.
+ */
+export function sanitizeStatePatch(patch) {
+    if (!patch || typeof patch !== 'object' || Array.isArray(patch)) return {};
+    const out = {};
+    for (const [key, val] of Object.entries(patch)) {
+        if (key in NUMERIC_RANGES) {
+            const [min, max, fallback] = NUMERIC_RANGES[key];
+            if (val !== null && val !== '' && typeof val !== 'boolean' && Number.isFinite(Number(val))) {
+                out[key] = clampNum(val, min, max, fallback);
+            }
+        } else if (HEX_COLORS.has(key)) {
+            if (key === 'bgColor' && val === 'transparent') {
+                out[key] = 'transparent';
+            } else if (typeof val === 'string' && /^#[0-9A-Fa-f]{6}$/.test(val.trim())) {
+                out[key] = val.trim();
+            }
+        } else if (key === 'visualStyle') {
+            if (VALID_VISUAL_STYLES.has(val)) out[key] = val;
+        } else if (key === 'lineCap') {
+            if (val === 'round' || val === 'butt') out[key] = val;
+        } else {
+            out[key] = val;
+        }
+    }
+    return out;
+}
 
 export function encodeStateToCode(s) {
     const msgToken = s.encodedMessage ? utf8ToBase64(s.encodedMessage) : '';

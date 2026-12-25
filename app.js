@@ -2,7 +2,7 @@
  * Main entry point for SOLOPASS Vector Studio.
  */
 import { state } from './core/state.js';
-import { generateSVGString } from './core/geometry.js';
+import { generateSVGString, getSvgDimensions } from './core/geometry.js';
 import { render, syncInputsFromState, showToast, setTimelinePlayingGetter } from './ui/render.js';
 import { initTimeline } from './animation/timeline.js';
 import { initControls } from './ui/controls.js';
@@ -142,8 +142,9 @@ function initOpticalSyncAndExtras({ pushHistory }) {
 
     function renderTxModalStage() {
         if (!txOpticalSvgWrap) return;
+        const { width, height } = getSvgDimensions(state);
         const gridMarkup = state.showOpticalGrid && typeof window.SoloSyncGrid !== 'undefined'
-            ? window.SoloSyncGrid.generateGridMarkup(600, state.showText ? 290 : 220, state.clockBit || 0, state.seq || 0)
+            ? window.SoloSyncGrid.generateGridMarkup(width, height, state.clockBit || 0, state.seq || 0)
             : '';
         txOpticalSvgWrap.innerHTML = generateSVGString(state, { forExport: true, includeGuides: false, opticalGridMarkup: gridMarkup });
         const svgEl = txOpticalSvgWrap.querySelector('svg');

@@ -401,5 +401,16 @@ export function runAllTests() {
         assert(candidateDistance(top[0].state, top[1].state) >= 0.45, 'top selections are visually distinct');
     });
 
+    test('Message-to-Motion keeps center rings closed on every keyframe', () => {
+        for (const style of ['cyberMorph', 'plasmaPulse', 'holoScan', 'glitchCipher']) {
+            const res = buildStealthMessageTimeline('SOLOPASS', { ...DEFAULTS, ringGapDeg: 0, ringRotate: 0 }, { style });
+            assert(res.ok && res.timeline.keyframes.length >= 2, `${style} builds valid timeline`);
+            for (const kf of res.timeline.keyframes) {
+                assertEqual(kf.state.ringGapDeg || 0, 0, `${style}/${kf.label} has closed ringGapDeg`);
+                assertEqual(kf.state.ringRotate || 0, 0, `${style}/${kf.label} has ringRotate === 0`);
+            }
+        }
+    });
+
     return results;
 }

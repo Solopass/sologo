@@ -363,8 +363,9 @@ export function initControls({ timelineApi }) {
         state.secondaryColor = pal.secondary;
         state.useGradient = Math.random() > 0.35;
         state.circleRadius = randInt(34, 56);
-        state.ringGapDeg = Math.random() > 0.5 ? randInt(16, 68) : 0;
-        state.ringRotate = state.ringGapDeg > 0 ? randInt(-45, 45) : 0;
+        state.ringGapDeg = 0;
+        state.ringRotate = 0;
+        state.coreAura = randInt(0, 75);
         state.wingGap = randInt(16, 38);
         state.topWingLen = randInt(95, 160);
         state.botWingLen = Math.round(state.topWingLen * (0.58 + Math.random() * 0.24));

@@ -98,8 +98,9 @@ export function buildStealthMessageTimeline(message, baseState, { style = 'cyber
         const pose = {
             ...base,
             circleRadius: Math.round(Math.max(26, Math.min(64, (base.circleRadius || 44) + norm(0, -6, 8)))),
-            ringGapDeg: Math.round(norm(4, 22, 115)),
-            ringRotate: Math.round(-140 + phase * 280 + norm(8, -25, 25)),
+            ringGapDeg: 0,
+            ringRotate: 0,
+            coreAura: Math.round(norm(4, 20, 85)),
             topWingLen: Math.round(Math.max(70, Math.min(195, (base.topWingLen || 115) + norm(12, -16, 46)))),
             botWingLen: Math.round(Math.max(50, Math.min(160, (base.botWingLen || 85) + norm(16, -12, 34)))),
             wingGap: Math.round(norm(20, 18, 42)),

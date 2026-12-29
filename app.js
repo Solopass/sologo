@@ -79,7 +79,7 @@ function initOpticalSyncAndExtras({ pushHistory }) {
             state.topWingLen = Math.min(190, Math.round(base.topWingLen + mids * 26));
             state.wingCurve = Math.max(-28, Math.min(28, Math.round(base.wingCurve + mids * 14)));
             state.energyFlow = Math.min(100, Math.round(base.energyFlow + highs * 75));
-            if ((state.ringGapDeg || 0) > 0 || (state.orbitals || 0) > 0) {
+            if ((state.coreShape || 'circle') !== 'circle' || (state.ringGapDeg || 0) > 0 || (state.orbitals || 0) > 0) {
                 spinAccum = (spinAccum + highs * 3.5);
                 if (spinAccum > 180) spinAccum -= 360;
                 state.ringRotate = Math.round(spinAccum);

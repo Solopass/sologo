@@ -2,11 +2,13 @@
  * Lab & Message-to-Motion Controls:
  * Geometric Cipher, SP2- Seed Codec, Video Beacon Decoder, and Phrase-to-Motion Composer.
  */
-import { state } from '../core/state.js';
-import { decodeSeedDetailed } from '../core/seed.js';
+import { state, escapeXml } from '../core/state.js';
+import { decodeSeedDetailed, encodeStateToCode } from '../core/seed.js';
 import { encodeMessageToState } from '../core/cipher.js';
 import { buildStealthMessageTimeline, buildBeaconMessageTimeline } from '../core/message-motion.js';
 import { generateSVGString } from '../core/geometry.js';
+import { createSeededRng, generateCandidate, mutateState } from '../core/grammar.js';
+import { selectDiverseTop } from '../core/scorer.js';
 import { render, syncInputsFromState, showToast } from './render.js';
 import { copyTextToClipboard } from '../export/exporters.js';
 
@@ -215,4 +217,71 @@ export function initLabControls({ pushHistory, timelineApi }) {
     document.getElementById('vectorSeedCode')?.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') document.getElementById('decodeSeedBtn')?.click();
     });
+
+    // Zero-AI Batch & Mutate Factory
+    const batchGridEl = document.getElementById('batchGalleryGrid');
+    const batchStatusEl = document.getElementById('batchStatusText');
+    const batchArchetypeEl = document.getElementById('batchArchetypeSelect');
+    const batchCountEl = document.getElementById('batchCountSelect');
+    const batchSeedEl = document.getElementById('batchSeedInput');
+
+    function runBatchGeneration(mode = 'batch') {
+        if (!batchGridEl) return;
+        const count = Math.max(2, Math.min(12, parseInt(batchCountEl?.value || '6', 10) || 6));
+        const archetype = batchArchetypeEl?.value || 'all';
+        const rawSeed = (batchSeedEl?.value || '').trim();
+        const seedStr = rawSeed || `${mode}-${Date.now().toString(36)}`;
+        const rng = createSeededRng(seedStr);
+        const poolSize = Math.max(count * 4, 24);
+        const pool = [];
+
+        const baseSnapshot = { ...state, ringGapDeg: 0, ringRotate: 0 };
+        for (let i = 0; i < poolSize; i++) {
+            pool.push(mode === 'mutate'
+                ? mutateState(baseSnapshot, rng)
+                : generateCandidate(rng, { archetype, brandText: state.brandText || 'SOLOPASS' }));
+        }
+
+        const winners = selectDiverseTop(pool, count, {
+            minDistance: mode === 'mutate' ? 0.25 : 0.48,
+            bgHex: '#0a0a14'
+        });
+
+        batchGridEl.innerHTML = '';
+        winners.forEach((item) => {
+            const thumbSvg = generateSVGString(item.state, { forExport: true, includeGuides: false });
+            const seedCode = encodeStateToCode(item.state);
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'group text-left rounded-xl bg-[#0a0a14] hover:bg-violet-950/40 border border-white/10 hover:border-violet-400/60 p-2 transition flex flex-col gap-1.5';
+            btn.title = `Click to load ${item.archetypeLabel} (${seedCode})`;
+            btn.innerHTML = `
+                <div class="w-full h-16 flex items-center justify-center overflow-hidden [&_svg]:w-full [&_svg]:h-full [&_svg]:max-h-16">${thumbSvg}</div>
+                <div class="flex items-center justify-between gap-1 text-[9px]">
+                    <span class="text-gray-300 group-hover:text-white truncate">${escapeXml(item.archetypeLabel)}</span>
+                    <span class="px-1.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 font-mono shrink-0">${item.quality.score}</span>
+                </div>
+            `;
+            btn.addEventListener('click', () => {
+                if (getIsTimelinePlaying()) stopTimelinePlayback();
+                stopSmoothMorphLoop(true);
+                Object.assign(state, item.state, { ringGapDeg: 0, ringRotate: 0 });
+                syncInputsFromState();
+                render();
+                pushHistory();
+                showToast(`Loaded ${item.archetypeLabel} (score ${item.quality.score})`);
+            });
+            batchGridEl.appendChild(btn);
+        });
+
+        if (batchStatusEl) {
+            batchStatusEl.textContent = `${winners.length}/${poolSize} · ${rawSeed ? seedStr : mode}`;
+        }
+        showToast(mode === 'mutate'
+            ? `Generated ${winners.length} closed-ring mutations`
+            : `Generated ${winners.length} scored logos from ${poolSize} candidates`);
+    }
+
+    document.getElementById('generateBatchBtn')?.addEventListener('click', () => runBatchGeneration('batch'));
+    document.getElementById('mutateCurrentBtn')?.addEventListener('click', () => runBatchGeneration('mutate'));
 }

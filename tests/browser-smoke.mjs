@@ -21,7 +21,14 @@ try {
     const page = await browser.newPage();
     page.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`));
     page.on('console', (msg) => {
-        if (msg.type() === 'error') errors.push(`console.error: ${msg.text()}`);
+        if (msg.type() !== 'error') return;
+        const text = msg.text();
+        const url = msg.location()?.url || '';
+        // The optional local LLM health probe on :11440 isn't running in CI.
+        if (url.startsWith('http://127.0.0.1:11440/') && text.includes('ERR_CONNECTION_REFUSED')) {
+            return;
+        }
+        errors.push(`console.error: ${text}${url ? ` (${url})` : ''}`);
     });
 
     // 1. Verify unit test runner page
@@ -54,6 +61,17 @@ try {
         const badIdle = api.setIdleMode('bad');
         const badMode = api.setMode('bad');
         const okPreset = api.applyPreset('plasma');
+        const okAssemble = api.applyMotionPreset('assembleCenter');
+        const okGlitchBoot = api.applyMotionPreset('glitchBoot');
+
+        // Verify Brand Kit save + apply-while-playing restores saved color cleanly
+        const savedStroke = api.getState().strokeColor;
+        document.getElementById('saveBrandKitBtn')?.click();
+        api.setState({ strokeColor: '#22d3ee' });
+        api.playTimeline();
+        const applyKitBtn = document.querySelector('#brandKitStrip button[title^="Apply Brand Kit"]');
+        applyKitBtn?.click();
+        const restoredStroke = api.getState().strokeColor;
         unsub();
 
         return {
@@ -65,9 +83,17 @@ try {
                 && badIdle === false
                 && badMode === false
                 && okPreset === true
+                && okAssemble === true
+                && okGlitchBoot === true
+                && Boolean(applyKitBtn)
+                && restoredStroke === savedStroke
                 && events.length >= 2,
             st,
-            events
+            events,
+            okAssemble,
+            okGlitchBoot,
+            restoredStroke,
+            savedStroke
         };
     });
 

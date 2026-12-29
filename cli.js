@@ -58,6 +58,7 @@ const BRIDGE_SCRIPT = `<script>
 (function(){
   if (!window.EventSource) return;
   var es = new EventSource('/__solopass/events');
+  window.addEventListener('pagehide', function(){ try { es.close(); } catch {} });
   es.onmessage = async function(ev){
     var msg;
     try { msg = JSON.parse(ev.data); } catch { return; }
@@ -193,10 +194,31 @@ function readJsonBody(req) {
     });
 }
 
-function createBridgeServer(port = 8765, host = '127.0.0.1') {
+function createBridgeServer(port = 8765, host = '127.0.0.1', { autoClose = false, idleGraceMs = 5000 } = {}) {
     const clients = new Set();
     const pending = new Map();
     let seq = 1;
+    let hasConnected = false;
+    let shutdownTimer = null;
+
+    const cancelShutdown = () => {
+        if (shutdownTimer !== null) {
+            clearTimeout(shutdownTimer);
+            shutdownTimer = null;
+        }
+    };
+
+    const scheduleShutdownIfIdle = () => {
+        if (!autoClose || !hasConnected || clients.size > 0) return;
+        cancelShutdown();
+        const waitMs = Number.isFinite(idleGraceMs) && idleGraceMs >= 0 ? idleGraceMs : 5000;
+        shutdownTimer = setTimeout(() => {
+            if (clients.size > 0) return;
+            console.log('No browser tabs connected — shutting down.');
+            server.close(() => process.exit(0));
+            setTimeout(() => process.exit(0), 500).unref();
+        }, waitMs);
+    };
 
     const server = http.createServer(async (req, res) => {
         const url = new URL(req.url || '/', `http://${host}:${port}`);
@@ -209,8 +231,13 @@ function createBridgeServer(port = 8765, host = '127.0.0.1') {
                 'Connection': 'keep-alive'
             });
             res.write(': connected\n\n');
+            hasConnected = true;
+            cancelShutdown();
             clients.add(res);
-            req.on('close', () => clients.delete(res));
+            req.on('close', () => {
+                clients.delete(res);
+                scheduleShutdownIfIdle();
+            });
             return;
         }
 
@@ -654,10 +681,15 @@ async function main() {
             throw new Error(`Invalid --port "${flags.port}". Must be an integer between 1 and 65535.`);
         }
         const host = String(flags.host || '127.0.0.1');
-        const { server } = createBridgeServer(port, host);
+        const autoClose = !flags['no-auto-close'];
+        const idleGraceMs = Number(flags['grace-ms'] ?? 5000);
+        const { server } = createBridgeServer(port, host, { autoClose, idleGraceMs });
         server.listen(port, host, () => {
             console.log(`SOLOPASS live server + AI bridge running at http://${host}:${port}/`);
             console.log(`POST http://${host}:${port}/__solopass/command { "method": "applyPreset", "args": ["plasma"] }`);
+            if (autoClose) {
+                console.log(`Auto-close enabled: stops ${Math.round(idleGraceMs / 1000)}s after the last browser tab closes (pass --no-auto-close to keep running).`);
+            }
         });
         return;
     }

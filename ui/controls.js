@@ -431,14 +431,6 @@ export function initControls({ timelineApi }) {
         pushHistory();
     };
 
-    document.getElementById('resetBtn')?.addEventListener('click', () => {
-        state.encodedMessage = '';
-        const cipherInput = document.getElementById('cipherMessageInput');
-        if (cipherInput) cipherInput.value = '';
-        window.applyPreset('reference');
-        showToast('Reset to Exact Reference');
-    });
-
     // Section Resets
     document.querySelectorAll('.reset-section-btn').forEach(btn => {
         btn.addEventListener('click', () => {
@@ -895,7 +887,7 @@ export function initControls({ timelineApi }) {
         }
     });
 
-    initBrandKit({ pushHistory });
+    initBrandKit({ pushHistory, timelineApi });
 
     return {
         pushHistory,

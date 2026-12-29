@@ -20,7 +20,7 @@ function saveBrandKits(kits) {
     try { localStorage.setItem(BRAND_KIT_KEY, JSON.stringify(kits.slice(0, 4))); } catch {}
 }
 
-export function initBrandKit({ pushHistory }) {
+export function initBrandKit({ pushHistory, timelineApi } = {}) {
     const cipherInputEl = document.getElementById('cipherMessageInput');
     const motionPhraseEl = document.getElementById('motionPhraseInput');
 
@@ -57,6 +57,9 @@ export function initBrandKit({ pushHistory }) {
             applyBtn.appendChild(swatch);
             applyBtn.appendChild(labelSpan);
             applyBtn.addEventListener('click', () => {
+                if (timelineApi?.getIsTimelinePlaying?.()) timelineApi.stopTimelinePlayback?.();
+                timelineApi?.stopSmoothMorphLoop?.(true);
+                timelineApi?.stopIdleBehavior?.(false);
                 state.strokeColor = kit.strokeColor || state.strokeColor;
                 state.secondaryColor = kit.secondaryColor || state.secondaryColor;
                 state.useGradient = Boolean(kit.useGradient);

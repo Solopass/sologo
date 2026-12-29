@@ -172,7 +172,7 @@ export function initLabControls({ pushHistory, timelineApi }) {
                 img.src = url;
             });
             const res = cvDecoder.decodeCanvas(canvas, true);
-            if (res && res.locked && res.bytes && res.bytes.b0) {
+            if (res && res.locked && res.bytes && typeof res.bytes.b0 === 'number') {
                 bytes.push(res.bytes.b0);
             }
         }

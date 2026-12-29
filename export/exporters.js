@@ -148,7 +148,8 @@ function buildAdaptivePalette(framesRgba, transparent) {
 
     const frameStep = framesRgba.length > 24 ? 2 : 1;
     for (let f = 0; f < framesRgba.length; f += frameStep) {
-        const rgba = framesRgba[f];
+        const rawFrame = framesRgba[f];
+        const rgba = rawFrame?.rgba || rawFrame;
         for (let p = 0; p < rgba.length; p += 8) {
             if (transparent && rgba[p + 3] < 112) continue;
             const r = rgba[p];
@@ -346,7 +347,8 @@ export function encodeGif89a(framesRgba, width, height, delayCs = 5, { transpare
         out.push(0x00);
     };
 
-    for (const rgba of framesRgba) {
+    for (const rawFrame of framesRgba) {
+        const rgba = rawFrame?.rgba || rawFrame;
         out.push(0x21, 0xf9, 0x04, transparent ? 0x09 : 0x04);
         pushU16(delayCs);
         out.push(transparent ? 0xff : 0x00, 0x00);
@@ -834,7 +836,6 @@ export function initExporters({
     }
 
     document.getElementById('exportGifBtn')?.addEventListener('click', exportTimelineToGif);
-    document.getElementById('exportGifMenuBtn')?.addEventListener('click', exportTimelineToGif);
 
     document.getElementById('exportWebmBtn')?.addEventListener('click', async () => {
         if (typeof MediaRecorder === 'undefined' || typeof HTMLCanvasElement.prototype.captureStream !== 'function') {

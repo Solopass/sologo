@@ -9,6 +9,7 @@ import { buildStealthMessageTimeline, buildBeaconMessageTimeline } from '../core
 import { applyLocksToState, getLockedSummaryLabel } from '../core/locks.js';
 import { generateSVGString } from '../core/geometry.js';
 import { render, syncInputsFromState, showToast } from '../ui/render.js';
+import { MOTION_PRESETS } from '../animation/timeline.js';
 
 const AI_GENERATED_PRESETS = [
     {"title": "Cyber Core", "message": "CYBER_CORE", "description": "High-contrast neon matrix aesthetic with sharp wing structures", "state": {"circleRadius": 52, "ringStrokeWidth": 14, "ringFillOpacity": 0.25, "ringGapDeg": 0, "ringRotate": 0, "wingStrokeWidth": 10, "wingGap": 12, "topWingLen": 165, "botWingLen": 155, "wingSpacing": 18, "wingOffsetY": 4, "botInnerInset": 15, "wingAngle": -12, "wingCurve": 18, "tripleWing": true, "strokeColor": "#00F3FF", "secondaryColor": "#7000FF", "useGradient": true, "glowBlur": 20, "glowOpacity": 0.85}},
@@ -179,7 +180,7 @@ Start and end smoothly if looping. Design rule: NEVER make open circles — ALWA
                         tl.keyframes = parsed.keyframes.map((kf, i) => ({
                             label: kf.label || `Pose ${i + 1}`,
                             easing: tl.easing,
-                            state: applyLocksToState({ ...base, ...(kf.state || {}), ringGapDeg: 0, ringRotate: 0 }, anchor)
+                            state: applyLocksToState({ ...base, ...sanitizeStatePatch(kf.state || {}), ringGapDeg: 0, ringRotate: 0 }, anchor)
                         }));
                         setMotionTimeline(tl);
                         pushHistory();
@@ -364,7 +365,7 @@ Start and end smoothly if looping. Design rule: NEVER make open circles — ALWA
                             <h4 class="text-xs font-semibold text-white truncate">${escapeXml(item.title)}</h4>
                             <span class="text-[9px] font-mono px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-200 border border-amber-400/20">#${escapeXml(String(item.seed))}</span>
                         </div>
-                        <p class="text-[10px] text-gray-400">${item.timeline?.keyframes?.length || 0} keyframes · Saved ${item.createdAt}</p>
+                        <p class="text-[10px] text-gray-400">${item.timeline?.keyframes?.length || 0} keyframes · Saved ${escapeXml(item.createdAt || '')}</p>
                     </div>
                 </div>
                 <div class="flex items-center gap-1.5 shrink-0">
@@ -484,7 +485,6 @@ Start and end smoothly if looping. Design rule: NEVER make open circles — ALWA
     const MOTION_STYLES = ['cyberMorph', 'plasmaPulse', 'holoScan', 'glitchCipher', 'beacon'];
     const IDLE_MODES = ['none', 'pulse', 'orbit', 'flow'];
     const WORKSPACE_MODES = ['design', 'motion', 'lab', 'export'];
-    const MOTION_PRESETS = ['idlePulse', 'powerUp', 'scan', 'spinExpand', 'glitchBurst', 'stingerPopIn', 'stingerSlideOut', 'stingerBugPulse', 'smoothMorphLoop'];
 
     const changeListeners = new Set();
     const notifyChange = (type, detail = {}) => {
@@ -524,7 +524,12 @@ Start and end smoothly if looping. Design rule: NEVER make open circles — ALWA
             const preset = PRESETS[name];
             if (!preset) return false;
             stopActiveAnimations();
-            Object.assign(state, preset);
+            Object.assign(state, {
+                coreShape: 'circle',
+                orbitals: 0,
+                coreAura: 0,
+                wingTipStyle: 'none'
+            }, preset);
             syncInputsFromState();
             render();
             pushHistory();

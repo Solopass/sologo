@@ -272,7 +272,7 @@ export function runAllTests() {
         assertEqual(Object.keys(arrRejected).length, 0, 'array patch rejected to empty object');
     });
 
-    test('encodeGif89a outputs valid GIF89a header and trailer bytes', () => {
+    test('encodeGif89a outputs valid GIF89a header, palette, and trailer bytes', () => {
         const w = 2, h = 2;
         const rgba = new Uint8ClampedArray(w * h * 4);
         for (let i = 0; i < w * h; i++) {
@@ -281,11 +281,18 @@ export function runAllTests() {
             rgba[i * 4 + 2] = 248;
             rgba[i * 4 + 3] = 255;
         }
-        const gif = encodeGif89a([{ rgba }], w, h, 10);
+        const gif = encodeGif89a([rgba], w, h, 10);
         assert(gif instanceof Uint8Array && gif.length > 20, 'GIF bytes non-empty');
         const header = String.fromCharCode(...gif.subarray(0, 6));
         assertEqual(header, 'GIF89a', 'GIF89a magic header');
+        assertEqual(gif[13], 56, 'GIF palette R matches input');
+        assertEqual(gif[14], 189, 'GIF palette G matches input');
+        assertEqual(gif[15], 248, 'GIF palette B matches input');
         assertEqual(gif[gif.length - 1], 0x3b, 'GIF trailer byte 0x3b');
+
+        const gifWrapped = encodeGif89a([{ rgba }], w, h, 10);
+        assertEqual(gifWrapped[13], 56, 'GIF wrapped { rgba } palette R matches input');
+        assertEqual(gifWrapped[gifWrapped.length - 1], 0x3b, 'GIF wrapped trailer byte 0x3b');
     });
 
     test('New geometry features (coreShape, orbitals, coreAura, wingTipStyle, handles) render and round-trip via seed', () => {

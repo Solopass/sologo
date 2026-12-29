@@ -5,6 +5,20 @@ import { state, ANIMATABLE_KEYS, lerpHexColor, escapeXml } from '../core/state.j
 import { applyLocksToState, isKeyLocked, getLockedSummaryLabel } from '../core/locks.js';
 import { render, scheduleRender, syncInputsFromState, showToast } from '../ui/render.js';
 
+export const MOTION_PRESETS = [
+    'idlePulse',
+    'powerUp',
+    'scan',
+    'spinExpand',
+    'glitchBurst',
+    'stingerPopIn',
+    'stingerSlideOut',
+    'stingerBugPulse',
+    'assembleCenter',
+    'glitchBoot',
+    'smoothMorphLoop'
+];
+
 export function captureAnimatableSnapshot(label = 'Key') {
     const snap = { label, easing: 'easeInOutCubic', state: {} };
     ANIMATABLE_KEYS.forEach(k => { snap.state[k] = state[k]; });
@@ -540,6 +554,7 @@ export function initTimeline() {
 
     const startSmoothMorphLoop = (explicitSeed = null) => {
         if (isTimelinePlaying) stopTimelinePlayback();
+        stopIdleBehavior(false);
         stopPulseFn();
         isMorphLoopActive = true;
         if (morphLoopBtn) {

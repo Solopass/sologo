@@ -342,7 +342,7 @@ async function renderSvgFramesWithPlaywright(svgStrings, width, height, bgHex = 
                 }
                 return Array.from(ctx.getImageData(0, 0, w, h).data);
             }, { svgStr: svg, w: width, h: height, bg: bgHex });
-            frames.push({ rgba: new Uint8ClampedArray(raw) });
+            frames.push(new Uint8ClampedArray(raw));
         }
         return frames;
     } finally {
@@ -936,7 +936,7 @@ async function main() {
   </header>
   <main class="grid">${cards.join('\n')}</main>
   <script>
-    const key = 'solopass_favs_${escHtml(seedStr)}';
+    const key = ${JSON.stringify(`solopass_favs_${seedStr}`).replace(/</g, '\\u003c')};
     const favs = new Set(JSON.parse(localStorage.getItem(key) || '[]'));
     let starredOnly = false;
     const filterBtn = document.getElementById('filterStarBtn');

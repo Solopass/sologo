@@ -168,17 +168,6 @@ export function render() {
         seedField.value = encodeStateToCode(state);
     }
 
-    const decodedBanner = $('decodedCipherBanner');
-    const decodedText = $('decodedCipherText');
-    if (decodedBanner && decodedText) {
-        if (state.encodedMessage) {
-            decodedBanner.classList.remove('hidden');
-            decodedText.textContent = state.encodedMessage;
-        } else {
-            decodedBanner.classList.add('hidden');
-        }
-    }
-
     if (els.secondaryColorBox) {
         els.secondaryColorBox.classList.toggle('opacity-40', !state.useGradient);
         els.secondaryColorBox.classList.toggle('pointer-events-none', !state.useGradient);

@@ -666,7 +666,10 @@
 
         stopCameraReceiver() {
             this.isReceivingCamera = false;
-            if (this.cameraRafId) cancelAnimationFrame(this.cameraRafId);
+            if (this.cameraRafId) {
+                cancelAnimationFrame(this.cameraRafId);
+                this.cameraRafId = null;
+            }
             if (this.cameraStream) {
                 this.cameraStream.getTracks().forEach(t => t.stop());
                 this.cameraStream = null;
@@ -768,7 +771,7 @@
                     const res = cvDecoder.decodeCanvas(canvas, false);
                     onProgress?.(Math.round(((i + 1) / totalSteps) * 100), res);
 
-                    if (res && res.locked && res.isNewFrame && res.bytes && res.bytes.b0) {
+                    if (res && res.locked && res.isNewFrame && res.bytes && typeof res.bytes.b0 === 'number') {
                         onFrame?.(res);
                         recoveredBytes.push(res.bytes.b0);
                         decodedText = decoder.decode(new Uint8Array(recoveredBytes));
@@ -782,6 +785,7 @@
                 onError?.(err?.message || 'Video optical decode failed.');
                 return { ok: false, text: decodedText };
             } finally {
+                video.src = '';
                 URL.revokeObjectURL(videoUrl);
             }
         }

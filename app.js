@@ -518,8 +518,10 @@ render();
 controlsApi.pushHistory();
 
 const idleParam = urlParams.get('idle');
-if (idleParam && ['breath', 'flow', 'orbit', 'shimmer', 'off'].includes(idleParam)) {
-    timelineApi.setIdleMode(idleParam);
+const idleAliases = { breath: 'pulse', pulse: 'pulse', flow: 'flow', orbit: 'orbit', off: 'none', none: 'none' };
+const resolvedIdle = idleParam ? idleAliases[idleParam] : null;
+if (resolvedIdle) {
+    timelineApi.setIdleMode(resolvedIdle);
 }
 if (urlParams.get('kiosk') === '1') {
     document.querySelector('header')?.classList.add('hidden');

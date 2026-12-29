@@ -437,6 +437,8 @@ function buildGifSvgFrames(s, timeline, frameCount) {
         if (typeof pick.useGradient === 'boolean') fs.useGradient = pick.useGradient;
         if (typeof pick.tripleWing === 'boolean') fs.tripleWing = pick.tripleWing;
         if (typeof pick.visualStyle === 'string') fs.visualStyle = pick.visualStyle;
+        if (typeof pick.coreShape === 'string') fs.coreShape = pick.coreShape;
+        if (typeof pick.wingTipStyle === 'string') fs.wingTipStyle = pick.wingTipStyle;
         frames.push(generateSVGString(fs, { forExport: true, includeGuides: false }));
     }
     return frames;

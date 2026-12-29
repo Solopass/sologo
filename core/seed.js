@@ -27,6 +27,12 @@ const VALID_VISUAL_STYLES = new Set(['classic', 'plasma', 'holographic', 'glitch
 const VALID_CORE_SHAPES = new Set(['circle', 'hexagon', 'octagon', 'diamond']);
 const VALID_WING_TIPS = new Set(['none', 'taper', 'chevron', 'dots']);
 const isValidHex6 = (s) => typeof s === 'string' && /^[0-9A-Fa-f]{6}$/.test(s);
+const normalizeHex6 = (hex, fallback = '6b66ff') => {
+    const clean = String(hex || '').trim().replace(/^#/, '');
+    if (/^[0-9A-Fa-f]{6}$/.test(clean)) return clean;
+    if (/^[0-9A-Fa-f]{3}$/.test(clean)) return clean.split('').map(c => c + c).join('');
+    return fallback;
+};
 const clampNum = (val, min, max, fallback) => {
     const n = parseFloat(val);
     if (!Number.isFinite(n)) return fallback;
@@ -114,8 +120,8 @@ export function encodeStateToCode(s) {
         Math.round(s.glowOpacity * 100),
         Math.round(s.ringFillOpacity * 100),
         s.lineCap === 'round' ? 1 : 0,
-        (s.strokeColor || '#6b66ff').replace('#', ''),
-        s.useGradient ? (s.secondaryColor || '#38bdf8').replace('#', '') : '0',
+        normalizeHex6(s.strokeColor, '6b66ff'),
+        s.useGradient ? normalizeHex6(s.secondaryColor, '38bdf8') : '0',
         msgToken,
         s.showText ? 1 : 0,
         utf8ToBase64(s.brandText || 'SOLOPASS'),

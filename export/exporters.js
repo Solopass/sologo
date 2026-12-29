@@ -985,6 +985,10 @@ export function initExporters({
             ? `\n      <feGaussianBlur id="glowBOuter" stdDeviation="${Math.min(42, state.glowBlur * 1.65).toFixed(1)}" result="blurOuter" />`
             : '';
         const bloomOuterMerge = hasBloom ? '<feMergeNode in="blurOuter" />' : '';
+        const coreShape = state.coreShape || 'circle';
+        const cRingEl = coreShape === 'circle'
+            ? `<circle id="cRing" cx="${cx}" cy="${cy}" r="${state.circleRadius}" stroke-width="${state.ringStrokeWidth}" fill="${state.strokeColor}" fill-opacity="${state.ringFillOpacity}" />`
+            : `<polygon id="cRing" points="" stroke-width="${state.ringStrokeWidth}" fill="${state.strokeColor}" fill-opacity="${state.ringFillOpacity}" />`;
         const animatedSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" role="img" aria-label="${safeTitle} Animated Vector Emblem" data-solopass-seed="${seedCode}">
   <title>${safeTitle} Animated Vector Emblem</title>
   <metadata id="spmotion-data">${escapeXml(JSON.stringify(timeline))}</metadata>
@@ -1002,7 +1006,7 @@ export function initExporters({
     </filter>
   </defs>${glitchLayersEl}
   <g id="emblemGroup" ${filterAttr} fill="none" stroke="${strokePaint}" stroke-linecap="${state.lineCap}" stroke-linejoin="round">
-    <circle id="cRing" cx="${cx}" cy="${cy}" r="${state.circleRadius}" stroke-width="${state.ringStrokeWidth}" fill="${state.strokeColor}" fill-opacity="${state.ringFillOpacity}" />${innerRingEl}${coreHighlightEl}
+    ${cRingEl}${innerRingEl}${coreHighlightEl}
     <g id="lWings"><path id="lTop" stroke-width="${state.wingStrokeWidth}" /><path id="lBot" stroke-width="${state.wingStrokeWidth}" />${hasTriple ? `<path id="l3" stroke-width="${Math.max(2, state.wingStrokeWidth * 0.85)}" />` : ''}</g>
     <g id="rWings"><path id="rTop" stroke-width="${state.wingStrokeWidth}" /><path id="rBot" stroke-width="${state.wingStrokeWidth}" />${hasTriple ? `<path id="r3" stroke-width="${Math.max(2, state.wingStrokeWidth * 0.85)}" />` : ''}</g>
   </g>${hasFlow ? `
@@ -1016,7 +1020,15 @@ export function initExporters({
       var kfs = tl.keyframes || [];
       if (kfs.length < 2) return;
       var keys = ['circleRadius','ringStrokeWidth','ringFillOpacity','ringGapDeg','ringRotate','innerRingRadius','wingStrokeWidth','wingGap','topWingLen','botWingLen','wingSpacing','wingOffsetY','botInnerInset','wingAngle','wingCurve','wingBalance','glowBlur','glowOpacity','gradAngle','energyFlow','textOffsetY'];
-      var cx = ${cx}, cy = ${cy}, hasText = ${Boolean(state.showText)}, dur = (tl.durationSec || 3) * 1000;
+      var cx = ${cx}, cy = ${cy}, hasText = ${Boolean(state.showText)}, coreShape = '${coreShape}', dur = (tl.durationSec || 3) * 1000;
+      function polyPts(sides, rad, rotDeg, extra){
+        var pts = [], base = ((rotDeg || 0) + (extra || 0) - 90) * Math.PI / 180;
+        for (var i = 0; i < sides; i++) {
+          var a = base + (i * 2 * Math.PI) / sides;
+          pts.push((cx + Math.cos(a) * rad).toFixed(1) + ',' + (cy + Math.sin(a) * rad).toFixed(1));
+        }
+        return pts.join(' ');
+      }
       var svg = document.documentElement;
       function ease(t, c){
         if(c==='step') return t>=1?1:0;
@@ -1058,7 +1070,14 @@ export function initExporters({
         var lbLen = Math.max(10, s.botWingLen*(1-bal)), rbLen = Math.max(10, s.botWingLen*(1+bal));
         var ty = cy - hs + oy, by = cy + hs + oy;
         var cRing = svg.getElementById('cRing');
-        cRing.setAttribute('r', r.toFixed(2)); cRing.setAttribute('stroke-width', s.ringStrokeWidth.toFixed(2));
+        if (coreShape === 'circle') {
+          cRing.setAttribute('r', r.toFixed(2));
+        } else {
+          var sides = coreShape === 'hexagon' ? 6 : (coreShape === 'octagon' ? 8 : 4);
+          var extraRot = coreShape === 'octagon' ? 22.5 : 0;
+          cRing.setAttribute('points', polyPts(sides, r, s.ringRotate || 0, extraRot));
+        }
+        cRing.setAttribute('stroke-width', s.ringStrokeWidth.toFixed(2));
         cRing.setAttribute('fill', c1); cRing.setAttribute('fill-opacity', s.ringFillOpacity.toFixed(3));
         var cInner = svg.getElementById('cInnerRing');
         if (cInner) {
@@ -1072,9 +1091,11 @@ export function initExporters({
           chEl.style.display = showCh ? '' : 'none';
           if (showCh) { chEl.setAttribute('r', r.toFixed(2)); chEl.setAttribute('stroke-width', Math.max(1, s.ringStrokeWidth * 0.28).toFixed(1)); }
         }
-        var gf = Math.max(0, Math.min(0.45, s.ringGapDeg / 360)), circ = 2 * Math.PI * r;
-        if (gf > 0) { cRing.setAttribute('stroke-dasharray', (circ*(1-gf)).toFixed(2)+' '+(circ*gf).toFixed(2)); cRing.setAttribute('transform', 'rotate('+(s.ringRotate+s.ringGapDeg/2).toFixed(1)+' '+cx+' '+cy+')'); }
-        else { cRing.removeAttribute('stroke-dasharray'); cRing.removeAttribute('transform'); }
+        if (coreShape === 'circle') {
+          var gf = Math.max(0, Math.min(0.45, s.ringGapDeg / 360)), circ = 2 * Math.PI * r;
+          if (gf > 0) { cRing.setAttribute('stroke-dasharray', (circ*(1-gf)).toFixed(2)+' '+(circ*gf).toFixed(2)); cRing.setAttribute('transform', 'rotate('+(s.ringRotate+s.ringGapDeg/2).toFixed(1)+' '+cx+' '+cy+')'); }
+          else { cRing.removeAttribute('stroke-dasharray'); cRing.removeAttribute('transform'); }
+        }
         var dLT = qPath(cx-r-gap, ty, cx-r-gap-ltLen, ty, s.wingCurve);
         var dLB = qPath(cx-r-gap-ins, by, cx-r-gap-ins-lbLen, by, s.wingCurve*0.75);
         var dRT = qPath(cx+r+gap, ty, cx+r+gap+rtLen, ty, s.wingCurve);

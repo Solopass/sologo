@@ -412,5 +412,13 @@ export function runAllTests() {
         }
     });
 
+    test('Seed encode normalizes 3-digit hex colors for clean round-trip', () => {
+        const seed = encodeStateToCode({ ...DEFAULTS, strokeColor: '#fff', secondaryColor: '#0af', useGradient: true });
+        const decoded = decodeSeedDetailed(seed, null);
+        assert(decoded.ok, `short hex seed decodes cleanly: ${decoded.error || ''}`);
+        assertEqual(decoded.state.strokeColor.toLowerCase(), '#ffffff', 'primary short hex expanded');
+        assertEqual(decoded.state.secondaryColor.toLowerCase(), '#00aaff', 'secondary short hex expanded');
+    });
+
     return results;
 }

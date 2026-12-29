@@ -1,0 +1,38 @@
+name: Tests
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - name: Run unit tests
+        run: bun cli.js test
+      - name: Check DOM & preset contracts
+        run: bun tests/dom-contract.mjs
+
+  browser-smoke:
+    runs-on: ubuntu-latest
+    needs: test
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - name: Install Playwright Chromium
+        run: |
+          bun add -d playwright
+          bunx playwright install --with-deps chromium
+      - name: Run browser smoke tests
+        run: |
+          python3 -m http.server 8765 --bind 127.0.0.1 &
+          SERVER_PID=$!
+          sleep 1
+          node tests/browser-smoke.mjs
+          TEST_EXIT=$?
+          kill $SERVER_PID || true
+          exit $TEST_EXIT

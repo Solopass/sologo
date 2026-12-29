@@ -2,24 +2,26 @@
  * AI Studio Co-Pilot (Local OpenAI-compatible server + explicit heuristic fallback),
  * AI Themes / Vault Modal, and window.SOLOPASS_API automation bridge.
  */
-import { state, escapeXml } from '../core/state.js';
-import { encodeStateToCode, decodeCodeToState } from '../core/seed.js';
+import { state, DEFAULTS, PRESETS, ANIMATABLE_KEYS, escapeXml } from '../core/state.js';
+import { encodeStateToCode, decodeCodeToState, sanitizeStatePatch } from '../core/seed.js';
 import { encodeMessageToState } from '../core/cipher.js';
+import { buildStealthMessageTimeline, buildBeaconMessageTimeline } from '../core/message-motion.js';
 import { applyLocksToState, getLockedSummaryLabel } from '../core/locks.js';
 import { generateSVGString } from '../core/geometry.js';
 import { render, syncInputsFromState, showToast } from '../ui/render.js';
+import { MOTION_PRESETS } from '../animation/timeline.js';
 
 const AI_GENERATED_PRESETS = [
-    {"title": "Cyber Core", "message": "CYBER_CORE", "description": "High-contrast neon matrix aesthetic with sharp wing structures", "state": {"circleRadius": 52, "ringStrokeWidth": 14, "ringFillOpacity": 0.25, "ringGapDeg": 60, "ringRotate": 0, "wingStrokeWidth": 10, "wingGap": 12, "topWingLen": 165, "botWingLen": 155, "wingSpacing": 18, "wingOffsetY": 4, "botInnerInset": 15, "wingAngle": -12, "wingCurve": 18, "tripleWing": true, "strokeColor": "#00F3FF", "secondaryColor": "#7000FF", "useGradient": true, "glowBlur": 20, "glowOpacity": 0.85}},
-    {"title": "Quantum Pulse", "message": "QUANTUM_PULSE", "description": "Deep cyan electromagnetic resonance field with portal opening", "state": {"circleRadius": 68, "ringStrokeWidth": 14, "ringFillOpacity": 0.35, "ringGapDeg": 135, "ringRotate": 45, "wingStrokeWidth": 9, "wingGap": 28, "topWingLen": 165, "botWingLen": 145, "wingSpacing": 22, "wingOffsetY": 8, "botInnerInset": 18, "wingAngle": 12, "wingCurve": 24, "tripleWing": true, "strokeColor": "#00F2FF", "secondaryColor": "#7000FF", "useGradient": true, "glowBlur": 22, "glowOpacity": 0.85}},
-    {"title": "Chrono Shift", "message": "CHRONO_SHIFT", "description": "Golden amber temporal anomaly with asymmetric wing sweep", "state": {"circleRadius": 68, "ringStrokeWidth": 12, "ringFillOpacity": 0.35, "ringGapDeg": 45, "ringRotate": -30, "wingStrokeWidth": 9, "wingGap": 18, "topWingLen": 175, "botWingLen": 150, "wingSpacing": 22, "wingOffsetY": 8, "botInnerInset": 20, "wingAngle": -12, "wingCurve": 24, "tripleWing": true, "strokeColor": "#00E5FF", "secondaryColor": "#7000FF", "useGradient": true, "glowBlur": 18, "glowOpacity": 0.8}},
-    {"title": "Dark Matter", "message": "DARK_MATTER", "description": "Obsidian black void core with faint emerald edge luminescence", "state": {"circleRadius": 62, "ringStrokeWidth": 10, "ringFillOpacity": 0.25, "ringGapDeg": 115, "ringRotate": -42, "wingStrokeWidth": 9, "wingGap": 45, "topWingLen": 165, "botWingLen": 145, "wingSpacing": 28, "wingOffsetY": -8, "botInnerInset": 12, "wingAngle": 7, "wingCurve": 24, "tripleWing": true, "strokeColor": "#1A0B2E", "secondaryColor": "#7B68EE", "useGradient": true, "glowBlur": 22, "glowOpacity": 0.85}},
-    {"title": "Hyper Drive", "message": "HYPER_DRIVE", "description": "Sub-light warp velocity flare with triple-wing stabilizers", "state": {"circleRadius": 68, "ringStrokeWidth": 12, "ringFillOpacity": 0.3, "ringGapDeg": 135, "ringRotate": -45, "wingStrokeWidth": 9, "wingGap": 18, "topWingLen": 185, "botWingLen": 165, "wingSpacing": 28, "wingOffsetY": -12, "botInnerInset": 20, "wingAngle": -14, "wingCurve": 24, "tripleWing": true, "strokeColor": "#00F2FF", "secondaryColor": "#7000FF", "useGradient": true, "glowBlur": 25, "glowOpacity": 0.85}},
-    {"title": "Nebula Gate", "message": "NEBULA_GATE", "description": "Cosmic violet and rose stellar corridor with sweeping wings", "state": {"circleRadius": 50, "ringStrokeWidth": 5, "ringFillOpacity": 0.15, "ringGapDeg": 90, "ringRotate": 45, "wingStrokeWidth": 6, "wingGap": 16, "topWingLen": 125, "botWingLen": 88, "wingSpacing": 20, "wingOffsetY": -4, "botInnerInset": 10, "wingAngle": -6, "wingCurve": 14, "tripleWing": true, "strokeColor": "#8A2BE2", "secondaryColor": "#00FFFF", "useGradient": true, "glowBlur": 18, "glowOpacity": 0.85}},
-    {"title": "Synth Horizon", "message": "SYNTH_HORIZON", "description": "Outrun synthwave sunset gradient with low wing spread", "state": {"circleRadius": 58, "ringStrokeWidth": 6, "ringFillOpacity": 0.2, "ringGapDeg": 15, "ringRotate": 15, "wingStrokeWidth": 7, "wingGap": 18, "topWingLen": 140, "botWingLen": 95, "wingSpacing": 22, "wingOffsetY": 6, "botInnerInset": 12, "wingAngle": 4, "wingCurve": 14, "tripleWing": true, "strokeColor": "#00F3FF", "secondaryColor": "#FF00FF", "useGradient": true, "glowBlur": 20, "glowOpacity": 0.9}},
+    {"title": "Cyber Core", "message": "CYBER_CORE", "description": "High-contrast neon matrix aesthetic with sharp wing structures", "state": {"circleRadius": 52, "ringStrokeWidth": 14, "ringFillOpacity": 0.25, "ringGapDeg": 0, "ringRotate": 0, "wingStrokeWidth": 10, "wingGap": 12, "topWingLen": 165, "botWingLen": 155, "wingSpacing": 18, "wingOffsetY": 4, "botInnerInset": 15, "wingAngle": -12, "wingCurve": 18, "tripleWing": true, "strokeColor": "#00F3FF", "secondaryColor": "#7000FF", "useGradient": true, "glowBlur": 20, "glowOpacity": 0.85}},
+    {"title": "Quantum Pulse", "message": "QUANTUM_PULSE", "description": "Deep cyan electromagnetic resonance field with glowing core", "state": {"circleRadius": 68, "ringStrokeWidth": 14, "ringFillOpacity": 0.35, "ringGapDeg": 0, "ringRotate": 0, "wingStrokeWidth": 9, "wingGap": 28, "topWingLen": 165, "botWingLen": 145, "wingSpacing": 22, "wingOffsetY": 8, "botInnerInset": 18, "wingAngle": 12, "wingCurve": 24, "tripleWing": true, "strokeColor": "#00F2FF", "secondaryColor": "#7000FF", "useGradient": true, "glowBlur": 22, "glowOpacity": 0.85}},
+    {"title": "Chrono Shift", "message": "CHRONO_SHIFT", "description": "Golden amber temporal anomaly with asymmetric wing sweep", "state": {"circleRadius": 68, "ringStrokeWidth": 12, "ringFillOpacity": 0.35, "ringGapDeg": 0, "ringRotate": 0, "wingStrokeWidth": 9, "wingGap": 18, "topWingLen": 175, "botWingLen": 150, "wingSpacing": 22, "wingOffsetY": 8, "botInnerInset": 20, "wingAngle": -12, "wingCurve": 24, "tripleWing": true, "strokeColor": "#00E5FF", "secondaryColor": "#7000FF", "useGradient": true, "glowBlur": 18, "glowOpacity": 0.8}},
+    {"title": "Dark Matter", "message": "DARK_MATTER", "description": "Obsidian black void core with faint emerald edge luminescence", "state": {"circleRadius": 62, "ringStrokeWidth": 10, "ringFillOpacity": 0.25, "ringGapDeg": 0, "ringRotate": 0, "wingStrokeWidth": 9, "wingGap": 45, "topWingLen": 165, "botWingLen": 145, "wingSpacing": 28, "wingOffsetY": -8, "botInnerInset": 12, "wingAngle": 7, "wingCurve": 24, "tripleWing": true, "strokeColor": "#1A0B2E", "secondaryColor": "#7B68EE", "useGradient": true, "glowBlur": 22, "glowOpacity": 0.85}},
+    {"title": "Hyper Drive", "message": "HYPER_DRIVE", "description": "Sub-light warp velocity flare with triple-wing stabilizers", "state": {"circleRadius": 68, "ringStrokeWidth": 12, "ringFillOpacity": 0.3, "ringGapDeg": 0, "ringRotate": 0, "wingStrokeWidth": 9, "wingGap": 18, "topWingLen": 185, "botWingLen": 165, "wingSpacing": 28, "wingOffsetY": -12, "botInnerInset": 20, "wingAngle": -14, "wingCurve": 24, "tripleWing": true, "strokeColor": "#00F2FF", "secondaryColor": "#7000FF", "useGradient": true, "glowBlur": 25, "glowOpacity": 0.85}},
+    {"title": "Nebula Gate", "message": "NEBULA_GATE", "description": "Cosmic violet and rose stellar corridor with sweeping wings", "state": {"circleRadius": 50, "ringStrokeWidth": 5, "ringFillOpacity": 0.15, "ringGapDeg": 0, "ringRotate": 0, "wingStrokeWidth": 6, "wingGap": 16, "topWingLen": 125, "botWingLen": 88, "wingSpacing": 20, "wingOffsetY": -4, "botInnerInset": 10, "wingAngle": -6, "wingCurve": 14, "tripleWing": true, "strokeColor": "#8A2BE2", "secondaryColor": "#00FFFF", "useGradient": true, "glowBlur": 18, "glowOpacity": 0.85}},
+    {"title": "Synth Horizon", "message": "SYNTH_HORIZON", "description": "Outrun synthwave sunset gradient with low wing spread", "state": {"circleRadius": 58, "ringStrokeWidth": 6, "ringFillOpacity": 0.2, "ringGapDeg": 0, "ringRotate": 0, "wingStrokeWidth": 7, "wingGap": 18, "topWingLen": 140, "botWingLen": 95, "wingSpacing": 22, "wingOffsetY": 6, "botInnerInset": 12, "wingAngle": 4, "wingCurve": 14, "tripleWing": true, "strokeColor": "#00F3FF", "secondaryColor": "#FF00FF", "useGradient": true, "glowBlur": 20, "glowOpacity": 0.9}},
     {"title": "Zero Point", "message": "ZERO_POINT", "description": "Minimalist monochromatic quantum vacuum state with thin lines", "state": {"circleRadius": 42, "ringStrokeWidth": 4, "ringFillOpacity": 0.05, "ringGapDeg": 0, "ringRotate": 0, "wingStrokeWidth": 4, "wingGap": 20, "topWingLen": 105, "botWingLen": 75, "wingSpacing": 20, "wingOffsetY": 0, "botInnerInset": 8, "wingAngle": 0, "wingCurve": 0, "tripleWing": false, "strokeColor": "#FFFFFF", "secondaryColor": "#888888", "useGradient": false, "glowBlur": 8, "glowOpacity": 0.7}},
-    {"title": "Solar Flare", "message": "SOLAR_FLARE", "description": "Blazing plasma corona with maximum wing extension", "state": {"circleRadius": 60, "ringStrokeWidth": 8, "ringFillOpacity": 0.25, "ringGapDeg": 75, "ringRotate": 45, "wingStrokeWidth": 8, "wingGap": 24, "topWingLen": 175, "botWingLen": 125, "wingSpacing": 26, "wingOffsetY": -5, "botInnerInset": 15, "wingAngle": -8, "wingCurve": 18, "tripleWing": true, "strokeColor": "#FF4500", "secondaryColor": "#FFD700", "useGradient": true, "glowBlur": 24, "glowOpacity": 0.95}},
-    {"title": "Apex Signal", "message": "APEX_SIGNAL", "description": "High-frequency encrypted beacon with balanced harmonic arcs", "state": {"circleRadius": 48, "ringStrokeWidth": 7, "ringFillOpacity": 0.15, "ringGapDeg": 35, "ringRotate": -15, "wingStrokeWidth": 7, "wingGap": 22, "topWingLen": 135, "botWingLen": 95, "wingSpacing": 22, "wingOffsetY": 2, "botInnerInset": 8, "wingAngle": 0, "wingCurve": 8, "tripleWing": true, "strokeColor": "#00F2FF", "secondaryColor": "#FFFFFF", "useGradient": true, "glowBlur": 16, "glowOpacity": 0.85}}
+    {"title": "Solar Flare", "message": "SOLAR_FLARE", "description": "Blazing plasma corona with maximum wing extension", "state": {"circleRadius": 60, "ringStrokeWidth": 8, "ringFillOpacity": 0.25, "ringGapDeg": 0, "ringRotate": 0, "wingStrokeWidth": 8, "wingGap": 24, "topWingLen": 175, "botWingLen": 125, "wingSpacing": 26, "wingOffsetY": -5, "botInnerInset": 15, "wingAngle": -8, "wingCurve": 18, "tripleWing": true, "strokeColor": "#FF4500", "secondaryColor": "#FFD700", "useGradient": true, "glowBlur": 24, "glowOpacity": 0.95}},
+    {"title": "Apex Signal", "message": "APEX_SIGNAL", "description": "High-frequency encrypted beacon with balanced harmonic arcs", "state": {"circleRadius": 48, "ringStrokeWidth": 7, "ringFillOpacity": 0.15, "ringGapDeg": 0, "ringRotate": 0, "wingStrokeWidth": 7, "wingGap": 22, "topWingLen": 135, "botWingLen": 95, "wingSpacing": 22, "wingOffsetY": 2, "botInnerInset": 8, "wingAngle": 0, "wingCurve": 8, "tripleWing": true, "strokeColor": "#00F2FF", "secondaryColor": "#FFFFFF", "useGradient": true, "glowBlur": 16, "glowOpacity": 0.85}}
 ];
 
 export function initCopilot({
@@ -33,6 +35,9 @@ export function initCopilot({
         getIsMorphLoopActive,
         stopTimelinePlayback,
         stopSmoothMorphLoop,
+        stopIdleBehavior,
+        setIdleMode,
+        applyMotionPreset,
         applyInterpolatedTimeline,
         captureAnimatableSnapshot,
         renderKeyframeStrip
@@ -110,9 +115,29 @@ export function initCopilot({
 - "durationSec": number between 1.5 and 6.0
 - "easing": one of ["easeInOutCubic", "spring", "easeOutBack", "easeInOutExpo", "linear"]
 - "playMode": one of ["loop", "pingpong", "once"]
-- "keyframes": array of 3 to 5 objects, each with "label" (string) and "state" (partial object using any of: circleRadius [20..72], ringStrokeWidth [2..18], ringFillOpacity [0..0.5], ringGapDeg [0..160], ringRotate [-180..180], innerRingRadius [0..38], wingStrokeWidth [2..18], wingGap [8..70], topWingLen [40..190], botWingLen [30..170], wingSpacing [10..46], wingOffsetY [-20..20], botInnerInset [0..35], wingAngle [-15..15], wingCurve [-28..28], wingBalance [-35..35], glowBlur [0..30], glowOpacity [0.1..1], strokeColor hex, secondaryColor hex, useGradient boolean, tripleWing boolean).
-Start and end smoothly if looping.`;
+- "keyframes": array of 3 to 5 objects, each with "label" (string) and "state" (partial object using any of: circleRadius [20..72], ringStrokeWidth [2..18], ringFillOpacity [0..0.5], innerRingRadius [0..38], wingStrokeWidth [2..18], wingGap [8..70], topWingLen [40..190], botWingLen [30..170], wingSpacing [10..46], wingOffsetY [-20..20], botInnerInset [0..35], wingAngle [-15..15], wingCurve [-28..28], wingBalance [-35..35], glowBlur [0..30], glowOpacity [0.1..1], strokeColor hex, secondaryColor hex, useGradient boolean, tripleWing boolean).
+Start and end smoothly if looping. Design rule: NEVER make open circles — ALWAYS keep ringGapDeg at 0 and ringRotate at 0 (closed circle).`;
 
+                const currentStateSummary = JSON.stringify({
+                    coreShape: state.coreShape || 'circle',
+                    orbitals: state.orbitals || 0,
+                    coreAura: state.coreAura || 0,
+                    wingTipStyle: state.wingTipStyle || 'none',
+                    circleRadius: state.circleRadius,
+                    ringStrokeWidth: state.ringStrokeWidth,
+                    ringGapDeg: state.ringGapDeg,
+                    wingGap: state.wingGap,
+                    topWingLen: state.topWingLen,
+                    botWingLen: state.botWingLen,
+                    wingAngle: state.wingAngle,
+                    wingCurve: state.wingCurve,
+                    tripleWing: state.tripleWing,
+                    strokeColor: state.strokeColor,
+                    secondaryColor: state.secondaryColor,
+                    useGradient: state.useGradient,
+                    glowBlur: state.glowBlur,
+                    visualStyle: state.visualStyle || 'classic'
+                });
                 const response = await fetch('http://127.0.0.1:11440/v1/chat/completions', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
@@ -120,7 +145,7 @@ Start and end smoothly if looping.`;
                         model: modelChoice,
                         messages: [
                             { role: 'system', content: systemPrompt },
-                            { role: 'user', content: rawPrompt }
+                            { role: 'user', content: `Current logo state JSON: ${currentStateSummary}\n\nUser request: ${rawPrompt}` }
                         ],
                         max_tokens: 2048,
                         temperature: 0.7
@@ -155,7 +180,7 @@ Start and end smoothly if looping.`;
                         tl.keyframes = parsed.keyframes.map((kf, i) => ({
                             label: kf.label || `Pose ${i + 1}`,
                             easing: tl.easing,
-                            state: applyLocksToState({ ...base, ...(kf.state || {}) }, anchor)
+                            state: applyLocksToState({ ...base, ...sanitizeStatePatch(kf.state || {}), ringGapDeg: 0, ringRotate: 0 }, anchor)
                         }));
                         setMotionTimeline(tl);
                         pushHistory();
@@ -202,11 +227,12 @@ Start and end smoothly if looping.`;
         let title = 'Heuristic Sequence';
 
         if (p.includes('portal') || p.includes('open') || p.includes('spin')) {
-            peak.ringGapDeg = 95;
-            peak.ringRotate = 90;
+            peak.ringGapDeg = 0;
+            peak.ringRotate = 0;
+            peak.innerRingRadius = Math.max(18, Math.min(34, (base.circleRadius || 44) * 0.55));
             peak.wingGap = Math.min(58, base.wingGap + 14);
             peak.glowBlur = 20;
-            title = 'Portal Open';
+            title = 'Core Pulse';
         }
         if (p.includes('flare') || p.includes('sweep') || p.includes('arc') || p.includes('wing') || p.includes('fly')) {
             peak.topWingLen = Math.min(185, base.topWingLen + 36);
@@ -243,7 +269,8 @@ Start and end smoothly if looping.`;
             if (modeEl) modeEl.value = 'pingpong';
         }
         if (peak.ringGapDeg === base.ringGapDeg && peak.topWingLen === base.topWingLen && peak.glowBlur === base.glowBlur) {
-            peak.ringGapDeg = 55;
+            peak.ringGapDeg = 0;
+            peak.ringRotate = 0;
             peak.topWingLen = Math.min(180, base.topWingLen + 24);
             peak.wingCurve = 9;
             peak.glowBlur = 19;
@@ -338,7 +365,7 @@ Start and end smoothly if looping.`;
                             <h4 class="text-xs font-semibold text-white truncate">${escapeXml(item.title)}</h4>
                             <span class="text-[9px] font-mono px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-200 border border-amber-400/20">#${escapeXml(String(item.seed))}</span>
                         </div>
-                        <p class="text-[10px] text-gray-400">${item.timeline?.keyframes?.length || 0} keyframes · Saved ${item.createdAt}</p>
+                        <p class="text-[10px] text-gray-400">${item.timeline?.keyframes?.length || 0} keyframes · Saved ${escapeXml(item.createdAt || '')}</p>
                     </div>
                 </div>
                 <div class="flex items-center gap-1.5 shrink-0">
@@ -439,42 +466,174 @@ Start and end smoothly if looping.`;
         if (e.target.id === 'aiPresetsModal') aiPresetsModal.classList.add('hidden');
     });
 
-    // Programmatic Agent Bridge
+    // Programmatic Agent Bridge (safe while user is watching or automated)
+    const syncPhraseInputs = (msg) => {
+        const val = msg || '';
+        const cipherInput = document.getElementById('cipherMessageInput');
+        const motionPhrase = document.getElementById('motionPhraseInput');
+        if (cipherInput) cipherInput.value = val;
+        if (motionPhrase) motionPhrase.value = val;
+    };
+
+    const stopActiveAnimations = () => {
+        if (getIsTimelinePlaying()) stopTimelinePlayback();
+        if (getIsMorphLoopActive()) stopSmoothMorphLoop(true);
+        stopIdleBehavior?.(false);
+    };
+
+    const VISUAL_STYLES = ['classic', 'plasma', 'holographic', 'glitch', 'bloom', 'minimal', 'aggressive'];
+    const MOTION_STYLES = ['cyberMorph', 'plasmaPulse', 'holoScan', 'glitchCipher', 'beacon'];
+    const IDLE_MODES = ['none', 'pulse', 'orbit', 'flow'];
+    const WORKSPACE_MODES = ['design', 'motion', 'lab', 'export'];
+
+    const changeListeners = new Set();
+    const notifyChange = (type, detail = {}) => {
+        const snapshot = { type, seed: encodeStateToCode(state), state: { ...state }, ...detail };
+        for (const fn of changeListeners) {
+            try { fn(snapshot); } catch {}
+        }
+    };
+
     window.SOLOPASS_API = {
         getState: () => ({ ...state }),
         setState: (patch) => {
-            Object.assign(state, patch || {});
+            if (!patch || typeof patch !== 'object' || Array.isArray(patch)) return encodeStateToCode(state);
+            const cleanPatch = sanitizeStatePatch(patch);
+            stopActiveAnimations();
+            Object.assign(state, cleanPatch);
+            if ('encodedMessage' in cleanPatch) syncPhraseInputs(state.encodedMessage);
             syncInputsFromState();
             render();
             pushHistory();
+            notifyChange('setState', { patch: cleanPatch });
             return encodeStateToCode(state);
         },
+        reset: () => {
+            stopActiveAnimations();
+            state.encodedMessage = '';
+            syncPhraseInputs('');
+            Object.assign(state, PRESETS.reference);
+            syncInputsFromState();
+            render();
+            pushHistory();
+            notifyChange('reset');
+            return encodeStateToCode(state);
+        },
+        listPresets: () => Object.keys(PRESETS),
+        applyPreset: (name) => {
+            const preset = PRESETS[name];
+            if (!preset) return false;
+            stopActiveAnimations();
+            Object.assign(state, {
+                coreShape: 'circle',
+                orbitals: 0,
+                coreAura: 0,
+                wingTipStyle: 'none'
+            }, preset);
+            syncInputsFromState();
+            render();
+            pushHistory();
+            notifyChange('applyPreset', { preset: name });
+            return true;
+        },
+        setMode: (mode) => {
+            if (!WORKSPACE_MODES.includes(mode)) return false;
+            const btn = document.querySelector(`.workspace-mode-btn[data-workspace-mode="${mode}"]`);
+            if (!btn) return false;
+            btn.click();
+            notifyChange('setMode', { mode });
+            return true;
+        },
         encodeCipher: (msg) => {
-            const cipherInput = document.getElementById('cipherMessageInput');
-            if (cipherInput) cipherInput.value = msg || '';
+            stopActiveAnimations();
             const res = encodeMessageToState(msg, state);
             if (res.ok) {
+                syncPhraseInputs(res.message);
                 syncInputsFromState();
                 render();
                 pushHistory();
+                notifyChange('encodeCipher', { message: res.message });
             }
             return encodeStateToCode(state);
         },
+        animateMessage: (msg, style = 'cyberMorph', { autoplay = true } = {}) => {
+            const res = style === 'beacon'
+                ? buildBeaconMessageTimeline(msg, state, { anchorState: state })
+                : buildStealthMessageTimeline(msg, state, { style, anchorState: state });
+            if (!res.ok) return res;
+            stopActiveAnimations();
+            state.encodedMessage = res.message;
+            syncPhraseInputs(res.message);
+            setMotionTimeline(res.timeline);
+            syncInputsFromState();
+            render();
+            pushHistory();
+            if (autoplay) {
+                document.getElementById('modeBtnMotion')?.click();
+                document.getElementById('playTimelineBtn')?.click();
+            }
+            notifyChange('animateMessage', { message: res.message, style });
+            return res;
+        },
+        applyMotionPreset: (name) => {
+            if (!MOTION_PRESETS.includes(name) || typeof applyMotionPreset !== 'function') return false;
+            applyMotionPreset(name);
+            notifyChange('applyMotionPreset', { preset: name });
+            return true;
+        },
+        setIdleMode: (mode) => {
+            if (!IDLE_MODES.includes(mode) || typeof setIdleMode !== 'function') return false;
+            setIdleMode(mode);
+            notifyChange('setIdleMode', { mode });
+            return true;
+        },
+        generateAiMotion: (prompt) => generateAiMotion(prompt),
+        exportGif: () => {
+            const btn = document.getElementById('exportGifBtn');
+            if (!btn) return false;
+            btn.click();
+            return true;
+        },
+        exportBrandPack: () => {
+            const btn = document.getElementById('exportBrandPackBtn');
+            if (!btn) return false;
+            btn.click();
+            return true;
+        },
+        onChange: (fn) => {
+            if (typeof fn !== 'function') return () => {};
+            changeListeners.add(fn);
+            return () => changeListeners.delete(fn);
+        },
+        getSchema: () => ({
+            defaults: { ...DEFAULTS },
+            animatableKeys: [...ANIMATABLE_KEYS],
+            presets: Object.keys(PRESETS),
+            visualStyles: [...VISUAL_STYLES],
+            motionStyles: [...MOTION_STYLES],
+            idleModes: [...IDLE_MODES],
+            modes: [...WORKSPACE_MODES],
+            motionPresets: [...MOTION_PRESETS]
+        }),
         getSeed: () => encodeStateToCode(state),
         loadSeed: (seed) => {
             const ok = decodeCodeToState(seed, state);
             if (ok) {
-                const cipherInput = document.getElementById('cipherMessageInput');
-                if (cipherInput) cipherInput.value = state.encodedMessage || '';
+                stopActiveAnimations();
+                syncPhraseInputs(state.encodedMessage);
                 syncInputsFromState();
                 render();
                 pushHistory();
+                notifyChange('loadSeed');
             }
             return ok;
         },
         setTimeline: (timelineObj) => {
-            if (!timelineObj || !Array.isArray(timelineObj.keyframes)) return false;
+            if (!timelineObj || !Array.isArray(timelineObj.keyframes) || timelineObj.keyframes.length < 2) return false;
+            stopActiveAnimations();
             setMotionTimeline(timelineObj);
+            pushHistory();
+            notifyChange('setTimeline');
             return true;
         },
         getTimeline: () => JSON.parse(JSON.stringify(getMotionTimeline())),

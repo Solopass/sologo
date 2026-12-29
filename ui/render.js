@@ -3,10 +3,10 @@
  */
 import { state } from '../core/state.js';
 import { encodeStateToCode } from '../core/seed.js';
-import { generateSVGString } from '../core/geometry.js';
+import { generateSVGString, getSvgDimensions } from '../core/geometry.js';
 import { lockedGroups, lockedSliders, isKeyLocked } from '../core/locks.js';
 
-const $ = (id) => document.getElementById(id);
+const $ = (id) => (typeof document !== 'undefined' ? document.getElementById(id) : null);
 
 export const els = {
     previewWrapper: $('previewWrapper'),
@@ -38,6 +38,12 @@ export const els = {
     ringRotateVal: $('ringRotateVal'),
     innerRingRadius: $('innerRingRadius'),
     innerRingVal: $('innerRingVal'),
+    coreShapeSelect: $('coreShapeSelect'),
+    orbitals: $('orbitals'),
+    orbitalsVal: $('orbitalsVal'),
+    coreAura: $('coreAura'),
+    coreAuraVal: $('coreAuraVal'),
+    wingTipSelect: $('wingTipSelect'),
     wingStrokeWidth: $('wingStrokeWidth'),
     wingStrokeVal: $('wingStrokeVal'),
     wingGap: $('wingGap'),
@@ -47,7 +53,7 @@ export const els = {
     botWingLen: $('botWingLen'),
     botLenVal: $('botLenVal'),
     wingSpacing: $('wingSpacing'),
-    spacingVal: $('spacingVal'),
+    spacingVal: $('wingSpacingVal'),
     wingOffsetY: $('wingOffsetY'),
     wingOffsetYVal: $('wingOffsetYVal'),
     botInnerInset: $('botInnerInset'),
@@ -96,9 +102,10 @@ export function setTimelinePlayingGetter(fn) {
 
 export function getOpticalGridMarkup() {
     if (state.showOpticalGrid && typeof window.SoloSyncGrid !== 'undefined') {
+        const { width, height } = getSvgDimensions(state);
         return window.SoloSyncGrid.generateGridMarkup(
-            600,
-            state.showText ? 290 : 220,
+            width,
+            height,
             state.clockBit || 0,
             state.seq || 0
         );
@@ -127,6 +134,12 @@ export function render() {
     setText(els.ringGapDegVal, `${state.ringGapDeg}°`);
     setText(els.ringRotateVal, `${state.ringRotate}°`);
     setText(els.innerRingVal, `${state.innerRingRadius || 0}px`);
+    setText(els.orbitalsVal, `${Math.round(state.orbitals || 0)}`);
+    setText(els.coreAuraVal, `${Math.round(state.coreAura || 0)}%`);
+    const staticGuardBanner = $('staticRingGapWarning');
+    if (staticGuardBanner) {
+        staticGuardBanner.classList.toggle('hidden', (state.ringGapDeg || 0) <= 0);
+    }
     setText(els.wingStrokeVal, `${state.wingStrokeWidth}px`);
     setText(els.gapVal, `${state.wingGap}px`);
     setText(els.topLenVal, `${state.topWingLen}px`);
@@ -155,17 +168,6 @@ export function render() {
         seedField.value = encodeStateToCode(state);
     }
 
-    const decodedBanner = $('decodedCipherBanner');
-    const decodedText = $('decodedCipherText');
-    if (decodedBanner && decodedText) {
-        if (state.encodedMessage) {
-            decodedBanner.classList.remove('hidden');
-            decodedText.textContent = state.encodedMessage;
-        } else {
-            decodedBanner.classList.add('hidden');
-        }
-    }
-
     if (els.secondaryColorBox) {
         els.secondaryColorBox.classList.toggle('opacity-40', !state.useGradient);
         els.secondaryColorBox.classList.toggle('pointer-events-none', !state.useGradient);
@@ -185,6 +187,9 @@ export function render() {
             els.previewWrapper.style.backgroundImage = 'none';
             els.previewWrapper.style.backgroundColor = state.bgColor;
         }
+    }
+    if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('solopass:hud'));
     }
 }
 
@@ -218,6 +223,10 @@ export function syncInputsFromState() {
     setVal(els.ringGapDeg, state.ringGapDeg);
     setVal(els.ringRotate, state.ringRotate);
     setVal(els.innerRingRadius, state.innerRingRadius || 0);
+    setVal(els.coreShapeSelect, state.coreShape || 'circle');
+    setVal(els.orbitals, state.orbitals || 0);
+    setVal(els.coreAura, state.coreAura || 0);
+    setVal(els.wingTipSelect, state.wingTipStyle || 'none');
     setVal(els.wingStrokeWidth, state.wingStrokeWidth);
     setVal(els.wingGap, state.wingGap);
     setVal(els.topWingLen, state.topWingLen);
@@ -308,4 +317,7 @@ export function updateLockUI() {
     });
     updateSliderLockUI();
     updateAllLocksBtnUI();
+    if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('solopass:hud'));
+    }
 }

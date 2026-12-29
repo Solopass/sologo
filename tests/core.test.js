@@ -1,11 +1,13 @@
-import { DEFAULTS } from '../core/state.js';
-import { encodeStateToCode, decodeSeedDetailed, decodeCodeToState } from '../core/seed.js';
+import { DEFAULTS, PRESETS } from '../core/state.js';
+import { encodeStateToCode, decodeSeedDetailed, decodeCodeToState, sanitizeStatePatch } from '../core/seed.js';
 import { encodeMessageToState } from '../core/cipher.js';
 import { lockedGroups, lockedSliders, applyLocksToState } from '../core/locks.js';
-import { generateSVGString } from '../core/geometry.js';
+import { generateSVGString, getSvgDimensions } from '../core/geometry.js';
 import { applyEasingCurve } from '../animation/timeline.js';
 import { buildStealthMessageTimeline, buildBeaconMessageTimeline } from '../core/message-motion.js';
-import { buildZipBlob } from '../export/exporters.js';
+import { buildZipBlob, encodeGif89a, encodeApng, generateCssAnimatedSvg, generateWebComponentCode, generateReactComponentCode } from '../export/exporters.js';
+import { createSeededRng, generateCandidate, mutateState } from '../core/grammar.js';
+import { scoreCandidate, candidateDistance, selectDiverseTop } from '../core/scorer.js';
 
 function assert(cond, msg) {
     if (!cond) throw new Error(msg || 'Assertion failed');
@@ -212,6 +214,217 @@ export function runAllTests() {
         } finally {
             lockedGroups.colors = prevColors;
         }
+    });
+
+    test('All named presets render valid SVG and lower-third expands height without showText', () => {
+        for (const [name, preset] of Object.entries(PRESETS)) {
+            const svg = generateSVGString({ ...DEFAULTS, ...preset });
+            assert(svg.startsWith('<svg ') && svg.includes('</svg>'), `Preset ${name} outputs valid SVG`);
+        }
+        const ltSvg = generateSVGString({ ...DEFAULTS, showText: false, showLowerThird: true, encodedMessage: 'LIVE' });
+        assert(ltSvg.includes('viewBox="0 0 600 290"'), 'showLowerThird expands viewBox even when showText is false');
+        assert(ltSvg.includes('LIVE'), 'showLowerThird renders encodedMessage');
+    });
+
+    test('getSvgDimensions returns compact and expanded dimensions accurately', () => {
+        const compact = getSvgDimensions({ showText: false, showLowerThird: false });
+        assertEqual(compact.width, 600, 'compact width');
+        assertEqual(compact.height, 220, 'compact height');
+        assertEqual(compact.cx, 300, 'compact cx');
+        assertEqual(compact.cy, 110, 'compact cy');
+
+        const withText = getSvgDimensions({ showText: true, showLowerThird: false });
+        assertEqual(withText.height, 290, 'showText height');
+        assertEqual(withText.cy, 105, 'showText cy');
+
+        const withLt = getSvgDimensions({ showText: false, showLowerThird: true });
+        assertEqual(withLt.height, 290, 'showLowerThird height');
+        assertEqual(withLt.cy, 105, 'showLowerThird cy');
+    });
+
+    test('sanitizeStatePatch clamps numbers, validates colors, and rejects invalid types', () => {
+        const cleaned = sanitizeStatePatch({
+            glowBlur: 999,
+            circleRadius: 5,
+            strokeColor: '#38bdf8',
+            secondaryColor: 'not-a-color',
+            bgColor: 'transparent',
+            visualStyle: 'plasma',
+            lineCap: 'invalid',
+            energyFlow: null,
+            wingAngle: '',
+            topWingLen: true,
+            brandText: 'SOLOPASS'
+        });
+        assertEqual(cleaned.glowBlur, 50, 'glowBlur clamped to max 50');
+        assertEqual(cleaned.circleRadius, 10, 'circleRadius clamped to min 10');
+        assertEqual(cleaned.strokeColor, '#38bdf8', 'valid hex preserved');
+        assert(!('secondaryColor' in cleaned), 'invalid hex dropped');
+        assertEqual(cleaned.bgColor, 'transparent', 'transparent bgColor allowed');
+        assertEqual(cleaned.visualStyle, 'plasma', 'valid visualStyle preserved');
+        assert(!('lineCap' in cleaned), 'invalid lineCap dropped');
+        assert(!('energyFlow' in cleaned), 'null numeric rejected');
+        assert(!('wingAngle' in cleaned), 'empty string numeric rejected');
+        assert(!('topWingLen' in cleaned), 'boolean numeric rejected');
+        assertEqual(cleaned.brandText, 'SOLOPASS', 'string field preserved');
+
+        const arrRejected = sanitizeStatePatch([1, 2, 3]);
+        assertEqual(Object.keys(arrRejected).length, 0, 'array patch rejected to empty object');
+    });
+
+    test('encodeGif89a outputs valid GIF89a header, palette, and trailer bytes', () => {
+        const w = 2, h = 2;
+        const rgba = new Uint8ClampedArray(w * h * 4);
+        for (let i = 0; i < w * h; i++) {
+            rgba[i * 4] = 56;
+            rgba[i * 4 + 1] = 189;
+            rgba[i * 4 + 2] = 248;
+            rgba[i * 4 + 3] = 255;
+        }
+        const gif = encodeGif89a([rgba], w, h, 10);
+        assert(gif instanceof Uint8Array && gif.length > 20, 'GIF bytes non-empty');
+        const header = String.fromCharCode(...gif.subarray(0, 6));
+        assertEqual(header, 'GIF89a', 'GIF89a magic header');
+        assertEqual(gif[13], 56, 'GIF palette R matches input');
+        assertEqual(gif[14], 189, 'GIF palette G matches input');
+        assertEqual(gif[15], 248, 'GIF palette B matches input');
+        assertEqual(gif[gif.length - 1], 0x3b, 'GIF trailer byte 0x3b');
+
+        const gifWrapped = encodeGif89a([{ rgba }], w, h, 10);
+        assertEqual(gifWrapped[13], 56, 'GIF wrapped { rgba } palette R matches input');
+        assertEqual(gifWrapped[gifWrapped.length - 1], 0x3b, 'GIF wrapped trailer byte 0x3b');
+    });
+
+    test('New geometry features (coreShape, orbitals, coreAura, wingTipStyle, handles) render and round-trip via seed', () => {
+        const custom = {
+            ...DEFAULTS,
+            coreShape: 'hexagon',
+            orbitals: 6,
+            coreAura: 60,
+            wingTipStyle: 'taper'
+        };
+        const seed = encodeStateToCode(custom);
+        const decoded = decodeSeedDetailed(seed);
+        assert(decoded.ok, 'Seed decode ok');
+        assertEqual(decoded.state.coreShape, 'hexagon', 'coreShape round-trip');
+        assertEqual(decoded.state.orbitals, 6, 'orbitals round-trip');
+        assertEqual(decoded.state.coreAura, 60, 'coreAura round-trip');
+        assertEqual(decoded.state.wingTipStyle, 'taper', 'wingTipStyle round-trip');
+
+        const svg = generateSVGString(custom, { includeGuides: true });
+        assert(svg.includes('<polygon points='), 'Hexagon uses polygon');
+        assert(svg.includes('coreAuraGrad'), 'Core aura gradient rendered');
+        assert(svg.includes('Orbital Energy Nodes'), 'Orbitals rendered');
+        assert(svg.includes('data-handle="wingCurve"'), 'wingCurve handle rendered');
+        assert(svg.includes('data-handle="wingAngle"'), 'wingAngle handle rendered');
+        assert(svg.includes('data-handle="ringRotate"'), 'ringRotate handle rendered');
+
+        for (const shape of ['circle', 'hexagon', 'octagon', 'diamond']) {
+            for (const tip of ['none', 'taper', 'chevron', 'dots']) {
+                const out = generateSVGString({ ...DEFAULTS, coreShape: shape, wingTipStyle: tip });
+                assert(out.startsWith('<svg ') && out.includes('</svg>'), `${shape}/${tip} valid SVG`);
+            }
+        }
+        assertEqual(PRESETS.reference.coreShape, 'circle', 'reference preset resets coreShape');
+        assertEqual(PRESETS.reference.orbitals, 0, 'reference preset resets orbitals');
+        assertEqual(PRESETS.reference.coreAura, 0, 'reference preset resets coreAura');
+        assertEqual(PRESETS.reference.wingTipStyle, 'none', 'reference preset resets wingTipStyle');
+    });
+
+    test('encodeApng, generateCssAnimatedSvg, and component exporters produce valid outputs', () => {
+        // Minimal valid 1x1 PNG chunk builder for testing encodeApng
+        const makeTestPng = () => {
+            const sig = [137, 80, 78, 71, 13, 10, 26, 10];
+            const chunk = (type, data) => {
+                const out = [];
+                const len = data.length;
+                out.push((len >>> 24) & 255, (len >>> 16) & 255, (len >>> 8) & 255, len & 255);
+                for (let i = 0; i < 4; i++) out.push(type.charCodeAt(i));
+                out.push(...data, 0, 0, 0, 0);
+                return out;
+            };
+            const ihdr = [0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0];
+            const idat = [120, 156, 99, 96, 0, 0, 0, 2, 0, 1];
+            return new Uint8Array([...sig, ...chunk('IHDR', ihdr), ...chunk('IDAT', idat), ...chunk('IEND', [])]);
+        };
+        const apng = encodeApng([makeTestPng(), makeTestPng()], 12, 0);
+        assertEqual(apng[0], 137, 'PNG signature byte 0');
+        const apngStr = String.fromCharCode(...apng);
+        assert(apngStr.includes('acTL'), 'APNG contains acTL');
+        assert(apngStr.includes('fcTL'), 'APNG contains fcTL');
+        assert(apngStr.includes('IDAT'), 'APNG contains IDAT');
+        assert(apngStr.includes('fdAT'), 'APNG contains fdAT');
+        assert(apngStr.includes('IEND'), 'APNG contains IEND');
+
+        const cssSvg = generateCssAnimatedSvg({ ...DEFAULTS, glowBlur: 10 }, { durationSec: 2.5 });
+        assert(cssSvg.includes('@keyframes sp-glow'), 'CSS SVG contains keyframes');
+        assert(cssSvg.includes('class="sp-anim-root"'), 'CSS SVG applies sp-anim-root class');
+        assert(!cssSvg.includes('<script'), 'CSS SVG contains no script tag');
+
+        const cssSvgHex = generateCssAnimatedSvg({ ...DEFAULTS, coreShape: 'hexagon', ringGapDeg: 0, orbitals: 6, glowBlur: 0 }, { durationSec: 2.5 });
+        assert(cssSvgHex.includes('class="sp-anim-root"'), 'CSS SVG applies sp-anim-root when glowBlur is 0');
+        assert(cssSvgHex.includes('<polygon class="sp-anim-spin"'), 'CSS SVG spins closed non-circle core shapes');
+        assert(cssSvgHex.includes('class="sp-orbitals sp-anim-orbit"'), 'CSS SVG counter-rotates orbital nodes');
+
+        const wc = generateWebComponentCode(DEFAULTS);
+        assert(wc.includes('customElements.define'), 'Web component registers element');
+
+        const rc = generateReactComponentCode(DEFAULTS);
+        assert(rc.includes('export function SolopassLogo'), 'React component exported');
+    });
+
+    test('All built-in presets use closed center rings (no open circles)', () => {
+        for (const [name, preset] of Object.entries(PRESETS)) {
+            assertEqual(preset.ringGapDeg || 0, 0, `${name} preset has ringGapDeg === 0`);
+            assertEqual(preset.ringRotate || 0, 0, `${name} preset has ringRotate === 0`);
+        }
+    });
+
+    test('Grammar generates deterministic closed-ring logos and safe mutations', () => {
+        const rngA = createSeededRng('unit-seed-42');
+        const rngB = createSeededRng('unit-seed-42');
+        const a = generateCandidate(rngA, { archetype: 'all' });
+        const b = generateCandidate(rngB, { archetype: 'all' });
+        assertEqual(a.state.coreShape, b.state.coreShape, 'same seed yields same coreShape');
+        assertEqual(a.state.topWingLen, b.state.topWingLen, 'same seed yields same topWingLen');
+        assertEqual(a.state.ringGapDeg, 0, 'candidate ringGapDeg is 0');
+        assertEqual(a.state.ringRotate, 0, 'candidate ringRotate is 0');
+
+        const mut = mutateState({ ...a.state, ringGapDeg: 45, ringRotate: 30 }, createSeededRng('mut-1'));
+        assertEqual(mut.state.ringGapDeg, 0, 'mutation forces closed ringGapDeg');
+        assertEqual(mut.state.ringRotate, 0, 'mutation forces closed ringRotate');
+    });
+
+    test('Scorer rejects open rings and deduplicates similar silhouettes', () => {
+        const openRes = scoreCandidate({ ...DEFAULTS, ringGapDeg: 35, strokeColor: '#38bdf8' });
+        assertEqual(openRes.ok, false, 'open ring rejected');
+        const closedRes = scoreCandidate({ ...DEFAULTS, ringGapDeg: 0, ringRotate: 0, strokeColor: '#38bdf8', secondaryColor: '#6366f1', useGradient: true });
+        assert(closedRes.ok && closedRes.score >= 50, 'valid closed ring passes with good score');
+
+        const rng = createSeededRng('diversity-check');
+        const pool = Array.from({ length: 30 }, () => generateCandidate(rng, { archetype: 'all' }));
+        const top = selectDiverseTop(pool, 6, { minDistance: 0.45 });
+        assertEqual(top.length, 6, 'selectDiverseTop returns requested count');
+        assert(candidateDistance(top[0].state, top[1].state) >= 0.45, 'top selections are visually distinct');
+    });
+
+    test('Message-to-Motion keeps center rings closed on every keyframe', () => {
+        for (const style of ['cyberMorph', 'plasmaPulse', 'holoScan', 'glitchCipher']) {
+            const res = buildStealthMessageTimeline('SOLOPASS', { ...DEFAULTS, ringGapDeg: 0, ringRotate: 0 }, { style });
+            assert(res.ok && res.timeline.keyframes.length >= 2, `${style} builds valid timeline`);
+            for (const kf of res.timeline.keyframes) {
+                assertEqual(kf.state.ringGapDeg || 0, 0, `${style}/${kf.label} has closed ringGapDeg`);
+                assertEqual(kf.state.ringRotate || 0, 0, `${style}/${kf.label} has ringRotate === 0`);
+            }
+        }
+    });
+
+    test('Seed encode normalizes 3-digit hex colors for clean round-trip', () => {
+        const seed = encodeStateToCode({ ...DEFAULTS, strokeColor: '#fff', secondaryColor: '#0af', useGradient: true });
+        const decoded = decodeSeedDetailed(seed, null);
+        assert(decoded.ok, `short hex seed decodes cleanly: ${decoded.error || ''}`);
+        assertEqual(decoded.state.strokeColor.toLowerCase(), '#ffffff', 'primary short hex expanded');
+        assertEqual(decoded.state.secondaryColor.toLowerCase(), '#00aaff', 'secondary short hex expanded');
     });
 
     return results;

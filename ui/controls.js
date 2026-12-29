@@ -11,7 +11,7 @@ import {
     isKeyLocked,
     applyLocksToState
 } from '../core/locks.js';
-import { generateSVGString } from '../core/geometry.js';
+import { generateSVGString, getSvgDimensions } from '../core/geometry.js';
 import {
     els,
     render,
@@ -29,16 +29,20 @@ export function initControls({ timelineApi }) {
     const {
         getIsTimelinePlaying,
         getIsMorphLoopActive,
+        stopTimelinePlayback,
         stopSmoothMorphLoop
     } = timelineApi;
 
-    // Undo History Stack
+    // Undo / Redo History Stacks
     const historyStack = [];
+    const redoStack = [];
     let isApplyingHistory = false;
 
     function updateUndoButton() {
-        const btn = document.getElementById('undoBtn');
-        if (btn) btn.disabled = historyStack.length <= 1;
+        const undoBtn = document.getElementById('undoBtn');
+        const redoBtn = document.getElementById('redoBtn');
+        if (undoBtn) undoBtn.disabled = historyStack.length <= 1;
+        if (redoBtn) redoBtn.disabled = redoStack.length === 0;
     }
 
     function pushHistory() {
@@ -47,13 +51,12 @@ export function initControls({ timelineApi }) {
         if (historyStack[historyStack.length - 1] === snapshot) return;
         historyStack.push(snapshot);
         if (historyStack.length > 40) historyStack.shift();
+        redoStack.length = 0;
         updateUndoButton();
     }
 
-    document.getElementById('undoBtn')?.addEventListener('click', () => {
-        if (historyStack.length <= 1) return;
-        historyStack.pop();
-        const prev = JSON.parse(historyStack[historyStack.length - 1]);
+    function applyHistorySnapshot(snapStr) {
+        const prev = JSON.parse(snapStr);
         isApplyingHistory = true;
         Object.assign(state, prev);
         const cipherInput = document.getElementById('cipherMessageInput');
@@ -62,7 +65,71 @@ export function initControls({ timelineApi }) {
         render();
         isApplyingHistory = false;
         updateUndoButton();
+    }
+
+    document.getElementById('undoBtn')?.addEventListener('click', () => {
+        if (historyStack.length <= 1) return;
+        redoStack.push(historyStack.pop());
+        applyHistorySnapshot(historyStack[historyStack.length - 1]);
         showToast('Undid last change');
+    });
+
+    document.getElementById('redoBtn')?.addEventListener('click', () => {
+        if (redoStack.length === 0) return;
+        const next = redoStack.pop();
+        historyStack.push(next);
+        applyHistorySnapshot(next);
+        showToast('Redid change');
+    });
+
+    // Color Harmony Generator
+    const hexToHsl = (hex) => {
+        const clean = (hex || '#6b66ff').replace('#', '');
+        const n = parseInt(clean.length === 3 ? clean.split('').map(c => c + c).join('') : clean, 16);
+        const r = ((n >> 16) & 255) / 255, g = ((n >> 8) & 255) / 255, b = (n & 255) / 255;
+        const max = Math.max(r, g, b), min = Math.min(r, g, b);
+        let h = 0, s = 0, l = (max + min) / 2;
+        if (max !== min) {
+            const d = max - min;
+            s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+            if (max === r) h = (g - b) / d + (g < b ? 6 : 0);
+            else if (max === g) h = (b - r) / d + 2;
+            else h = (r - g) / d + 4;
+            h /= 6;
+        }
+        return [h * 360, s * 100, l * 100];
+    };
+    const hslToHex = (h, s, l) => {
+        h = ((h % 360) + 360) % 360;
+        s = Math.max(0, Math.min(100, s)) / 100;
+        l = Math.max(0, Math.min(100, l)) / 100;
+        const f = (n) => {
+            const k = (n + h / 30) % 12;
+            const a = s * Math.min(l, 1 - l);
+            return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1))));
+        };
+        return `#${[f(0), f(8), f(4)].map(v => v.toString(16).padStart(2, '0')).join('')}`;
+    };
+    document.querySelectorAll('[data-harmony]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            const mode = btn.dataset.harmony;
+            const [h, s, l] = hexToHsl(state.strokeColor);
+            if (mode === 'complementary') {
+                state.secondaryColor = hslToHex(h + 180, Math.max(65, s), Math.min(68, Math.max(48, l)));
+            } else if (mode === 'triadic') {
+                state.secondaryColor = hslToHex(h + 120, Math.max(65, s), Math.min(68, Math.max(48, l)));
+            } else if (mode === 'analogous') {
+                state.secondaryColor = hslToHex(h + 38, Math.max(65, s), Math.min(70, Math.max(50, l)));
+            } else if (mode === 'cyberpunk') {
+                state.strokeColor = '#00f5d4';
+                state.secondaryColor = '#f43f5e';
+            }
+            state.useGradient = true;
+            syncInputsFromState();
+            render();
+            pushHistory();
+            showToast(`Applied ${mode} harmony palette`);
+        });
     });
 
     // Color Inputs
@@ -118,6 +185,27 @@ export function initControls({ timelineApi }) {
         pushHistory();
     });
 
+    els.coreShapeSelect?.addEventListener('change', (e) => {
+        state.coreShape = e.target.value || 'circle';
+        render();
+        pushHistory();
+    });
+
+    els.wingTipSelect?.addEventListener('change', (e) => {
+        state.wingTipStyle = e.target.value || 'none';
+        render();
+        pushHistory();
+    });
+
+    document.getElementById('closeRingStaticBtn')?.addEventListener('click', () => {
+        state.ringGapDeg = 0;
+        state.ringRotate = 0;
+        syncInputsFromState();
+        render();
+        pushHistory();
+        showToast('Ring closed (Static-Safe)');
+    });
+
     // Numeric Range Sliders + Lock & Fine-Step Buttons
     const rangeBindings = [
         ['glowBlur', 'glowBlur'],
@@ -141,6 +229,8 @@ export function initControls({ timelineApi }) {
         ['wingCurve', 'wingCurve'],
         ['wingBalance', 'wingBalance'],
         ['wingLag', 'wingLag'],
+        ['orbitals', 'orbitals'],
+        ['coreAura', 'coreAura'],
         ['fontSize', 'fontSize'],
         ['letterSpacing', 'letterSpacing'],
         ['textOffsetY', 'textOffsetY'],
@@ -273,8 +363,9 @@ export function initControls({ timelineApi }) {
         state.secondaryColor = pal.secondary;
         state.useGradient = Math.random() > 0.35;
         state.circleRadius = randInt(34, 56);
-        state.ringGapDeg = Math.random() > 0.5 ? randInt(16, 68) : 0;
-        state.ringRotate = state.ringGapDeg > 0 ? randInt(-45, 45) : 0;
+        state.ringGapDeg = 0;
+        state.ringRotate = 0;
+        state.coreAura = randInt(0, 75);
         state.wingGap = randInt(16, 38);
         state.topWingLen = randInt(95, 160);
         state.botWingLen = Math.round(state.topWingLen * (0.58 + Math.random() * 0.24));
@@ -324,23 +415,21 @@ export function initControls({ timelineApi }) {
     });
 
     // Presets
+    window.showToast = showToast;
     window.applyPreset = function(type) {
         if (getIsTimelinePlaying()) stopTimelinePlayback();
         const preset = PRESETS[type];
         if (!preset) return;
-        Object.assign(state, preset);
+        Object.assign(state, {
+            coreShape: 'circle',
+            orbitals: 0,
+            coreAura: 0,
+            wingTipStyle: 'none'
+        }, preset);
         syncInputsFromState();
         render();
         pushHistory();
     };
-
-    document.getElementById('resetBtn')?.addEventListener('click', () => {
-        state.encodedMessage = '';
-        const cipherInput = document.getElementById('cipherMessageInput');
-        if (cipherInput) cipherInput.value = '';
-        window.applyPreset('reference');
-        showToast('Reset to Exact Reference');
-    });
 
     // Section Resets
     document.querySelectorAll('.reset-section-btn').forEach(btn => {
@@ -419,10 +508,7 @@ export function initControls({ timelineApi }) {
         const svgEl = els.svgStage.querySelector('svg');
         if (!svgEl) return;
         const rect = svgEl.getBoundingClientRect();
-        const viewW = 600;
-        const viewH = state.showText ? 290 : 220;
-        const cx = viewW / 2;
-        const cy = state.showText ? 105 : 110;
+        const { width: viewW, height: viewH, cx, cy } = getSvgDimensions(state);
         const svgX = ((e.clientX - rect.left) / rect.width) * viewW;
         const svgY = ((e.clientY - rect.top) / rect.height) * viewH;
 
@@ -434,17 +520,32 @@ export function initControls({ timelineApi }) {
             state.topWingLen = Math.max(30, Math.min(190, Math.round(svgX - cx - state.circleRadius - state.wingGap)));
         } else if (activeDragHandle === 'botLen') {
             state.botWingLen = Math.max(20, Math.min(170, Math.round(svgX - cx - state.circleRadius - state.wingGap - state.botInnerInset)));
+        } else if (activeDragHandle === 'wingCurve') {
+            const topY = cy - state.wingSpacing / 2 + state.wingOffsetY;
+            state.wingCurve = Math.max(-28, Math.min(28, Math.round((topY - svgY) * 2)));
+        } else if (activeDragHandle === 'wingAngle') {
+            const halfSpread = state.wingSpacing / 2;
+            const leftLen = Math.max(15, state.topWingLen * (1 - (state.wingBalance || 0) / 100));
+            const restX = state.circleRadius + state.wingGap + leftLen;
+            const restAng = Math.atan2(-halfSpread, restX) * (180 / Math.PI);
+            const curAng = Math.atan2(svgY - (cy + state.wingOffsetY), cx - svgX) * (180 / Math.PI);
+            state.wingAngle = Math.max(-15, Math.min(15, Math.round((curAng - restAng) * 2) / 2));
+        } else if (activeDragHandle === 'ringRotate') {
+            const deg = Math.round((Math.atan2(svgY - cy, svgX - cx) * (180 / Math.PI)) / 5) * 5;
+            state.ringRotate = Math.max(-180, Math.min(180, deg));
         }
         syncInputsFromState();
         scheduleRender();
     });
 
-    window.addEventListener('pointerup', () => {
+    const endHandleDrag = () => {
         if (activeDragHandle) {
             activeDragHandle = null;
             pushHistory();
         }
-    });
+    };
+    window.addEventListener('pointerup', endHandleDrag);
+    window.addEventListener('pointercancel', endHandleDrag);
 
     initLabControls({ pushHistory, timelineApi });
 
@@ -523,8 +624,19 @@ export function initControls({ timelineApi }) {
     }
     document.getElementById('pulseToggleBtn')?.addEventListener('click', () => setPulseActive(!isPulsing));
 
-    // Session Snapshot Vault
-    const savedSnapshots = [];
+    // Persistent Visual Snapshot Vault (localStorage + mini-SVG thumbnails)
+    const SNAPSHOT_KEY = 'solopass_snapshots_v1';
+    const savedSnapshots = (() => {
+        try {
+            const raw = JSON.parse(localStorage.getItem(SNAPSHOT_KEY) || '[]');
+            return Array.isArray(raw) ? raw.slice(0, 16) : [];
+        } catch {
+            return [];
+        }
+    })();
+    function persistSnapshots() {
+        try { localStorage.setItem(SNAPSHOT_KEY, JSON.stringify(savedSnapshots.slice(0, 16))); } catch {}
+    }
     function renderSnapshotVault() {
         const vault = document.getElementById('snapshotVault');
         const list = document.getElementById('snapshotList');
@@ -537,8 +649,9 @@ export function initControls({ timelineApi }) {
         list.innerHTML = '';
         savedSnapshots.forEach((snap, idx) => {
             const btn = document.createElement('button');
-            btn.className = 'shrink-0 px-2.5 py-1.5 rounded-xl bg-black/50 hover:bg-white/10 border border-white/10 flex items-center gap-2 transition text-[11px] text-gray-200';
-            btn.innerHTML = `<span class="w-2.5 h-2.5 rounded-full" style="background:${snap.strokeColor}"></span><span>#${idx + 1}</span>`;
+            btn.className = 'shrink-0 px-2 py-1 rounded-xl bg-black/50 hover:bg-white/10 border border-white/10 flex items-center gap-1.5 transition text-[10px] text-gray-200';
+            const thumb = generateSVGString({ ...snap, showGuides: false, showOpticalGrid: false }, { forExport: true });
+            btn.innerHTML = `<span class="inline-block w-11 h-5 overflow-hidden rounded bg-[#0d0d16] pointer-events-none">${thumb}</span><span>#${idx + 1}</span>`;
             btn.title = 'Click to load this saved snapshot';
             btn.addEventListener('click', () => {
                 Object.assign(state, snap);
@@ -552,15 +665,19 @@ export function initControls({ timelineApi }) {
             list.appendChild(btn);
         });
     }
+    renderSnapshotVault();
     document.getElementById('saveSnapshotBtn')?.addEventListener('click', () => {
         savedSnapshots.push(JSON.parse(JSON.stringify(state)));
+        if (savedSnapshots.length > 16) savedSnapshots.shift();
+        persistSnapshots();
         renderSnapshotVault();
         showToast(`Saved Snapshot #${savedSnapshots.length} to Vault`);
     });
     document.getElementById('clearVaultBtn')?.addEventListener('click', () => {
         savedSnapshots.length = 0;
+        persistSnapshots();
         renderSnapshotVault();
-        showToast('Cleared session snapshots');
+        showToast('Cleared saved snapshots');
     });
 
     // 4-Workspace Mode Switcher (Design | Motion | Lab | Export)
@@ -696,7 +813,7 @@ export function initControls({ timelineApi }) {
         });
     }
 
-    // Stage Telemetry HUD sync
+    // Stage Telemetry HUD sync (event-driven, no polling)
     function updateStageHud() {
         const seedEl = document.getElementById('hudSeedBadge');
         const locksEl = document.getElementById('hudLocksBadge');
@@ -716,7 +833,11 @@ export function initControls({ timelineApi }) {
             else modeEl.textContent = 'Ready';
         }
     }
-    setInterval(updateStageHud, 400);
+    window.addEventListener('solopass:hud', updateStageHud);
+    window.addEventListener('solopass:modechange', updateStageHud);
+    document.getElementById('motionSeedInput')?.addEventListener('input', updateStageHud);
+    document.getElementById('motionSeedInput')?.addEventListener('change', updateStageHud);
+    updateStageHud();
 
     // Shortcuts & Global Keyboard Navigation
     const openShortcutsBtn = document.getElementById('openShortcutsBtn');
@@ -731,9 +852,14 @@ export function initControls({ timelineApi }) {
             document.getElementById('userProfileModal')?.classList.add('hidden');
             if (currentWorkspaceMode === 'export') setWorkspaceMode(lastEditorMode || 'design');
         }
-        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {
             e.preventDefault();
             document.getElementById('undoBtn')?.click();
+            return;
+        }
+        if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === 'y' || (e.shiftKey && e.key.toLowerCase() === 'z'))) {
+            e.preventDefault();
+            document.getElementById('redoBtn')?.click();
             return;
         }
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
@@ -761,7 +887,7 @@ export function initControls({ timelineApi }) {
         }
     });
 
-    initBrandKit({ pushHistory });
+    initBrandKit({ pushHistory, timelineApi });
 
     return {
         pushHistory,

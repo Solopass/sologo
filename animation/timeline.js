@@ -5,6 +5,20 @@ import { state, ANIMATABLE_KEYS, lerpHexColor, escapeXml } from '../core/state.j
 import { applyLocksToState, isKeyLocked, getLockedSummaryLabel } from '../core/locks.js';
 import { render, scheduleRender, syncInputsFromState, showToast } from '../ui/render.js';
 
+export const MOTION_PRESETS = [
+    'idlePulse',
+    'powerUp',
+    'scan',
+    'spinExpand',
+    'glitchBurst',
+    'stingerPopIn',
+    'stingerSlideOut',
+    'stingerBugPulse',
+    'assembleCenter',
+    'glitchBoot',
+    'smoothMorphLoop'
+];
+
 export function captureAnimatableSnapshot(label = 'Key') {
     const snap = { label, easing: 'easeInOutCubic', state: {} };
     ANIMATABLE_KEYS.forEach(k => { snap.state[k] = state[k]; });
@@ -25,12 +39,14 @@ let motionTimeline = {
     keyframes: [
         captureAnimatableSnapshot('Origin'),
         {
-            label: 'Portal Surge',
+            label: 'Aura Surge',
             easing: 'easeInOutCubic',
             state: {
                 ...captureAnimatableSnapshot().state,
-                ringGapDeg: 48,
-                ringRotate: 25,
+                ringGapDeg: 0,
+                ringRotate: 0,
+                coreAura: 65,
+                energyFlow: 60,
                 topWingLen: 142,
                 botWingLen: 98,
                 wingGap: 30,
@@ -150,7 +166,7 @@ export function applyInterpolatedTimeline(progress, { skipDomRender = false } = 
     }
     const scaled = clamped * (kfs.length - 1);
     const idx = Math.min(kfs.length - 2, Math.floor(scaled));
-    const curveName = motionTimeline.easing || kfs[idx].easing || 'easeInOutCubic';
+    const curveName = kfs[idx].easing || motionTimeline.easing || 'easeInOutCubic';
     const localT = applyEasingCurve(scaled - idx, curveName);
     const a = kfs[idx].state;
     const b = kfs[idx + 1].state;
@@ -164,7 +180,7 @@ export function applyInterpolatedTimeline(progress, { skipDomRender = false } = 
         const lagClamped = Math.max(0, Math.min(1, clamped - (state.wingLag / 100) * 0.22));
         const lagScaled = lagClamped * (kfs.length - 1);
         const lIdx = Math.min(kfs.length - 2, Math.floor(lagScaled));
-        const lT = applyEasingCurve(lagScaled - lIdx, motionTimeline.easing || kfs[lIdx].easing || 'easeInOutCubic');
+        const lT = applyEasingCurve(lagScaled - lIdx, kfs[lIdx].easing || motionTimeline.easing || 'easeInOutCubic');
         const la = kfs[lIdx].state;
         const lb = kfs[lIdx + 1].state;
         for (const lagKey of ['botWingLen', 'wingCurve', 'wingAngle']) {
@@ -309,8 +325,10 @@ export function generateSeededMotion(seedStr) {
             s.wingCurve = -rRange(6, 12);
             s.glowBlur = Math.max(4, base.glowBlur - 4);
         } else if (archetype === 'Portal Surge' || archetype === 'Warp Core') {
-            s.ringGapDeg = rRange(40, 135);
-            s.ringRotate = rRange(-130, 130);
+            s.ringGapDeg = 0;
+            s.ringRotate = 0;
+            s.coreAura = rRange(45, 95);
+            s.energyFlow = rRange(50, 95);
             s.ringFillOpacity = Number((0.1 + rng() * 0.25).toFixed(2));
             s.glowBlur = rRange(16, 28);
             s.topWingLen = Math.min(185, base.topWingLen + rRange(18, 52));
@@ -321,14 +339,17 @@ export function generateSeededMotion(seedStr) {
             s.topWingLen = rRange(115, 185);
             s.botWingLen = Math.round(s.topWingLen * (0.6 + rng() * 0.25));
         } else if (archetype === 'Orbital Spin') {
-            s.ringGapDeg = rRange(45, 110);
-            s.ringRotate = Math.round(-165 + phase * 330);
+            s.ringGapDeg = 0;
+            s.ringRotate = 0;
+            s.orbitals = Math.max(base.orbitals || 0, rRange(4, 10));
+            s.gradAngle = Math.round(-165 + phase * 330);
             s.wingBalance = (i % 2 === 1 ? 1 : -1) * rRange(8, 24);
             s.glowBlur = rRange(12, 26);
         } else {
             s.circleRadius = rRange(36, 58);
-            s.ringGapDeg = rng() > 0.35 ? rRange(20, 105) : 0;
-            s.ringRotate = rRange(-95, 95);
+            s.ringGapDeg = 0;
+            s.ringRotate = 0;
+            s.coreAura = rRange(20, 80);
             s.wingGap = rRange(14, 42);
             s.topWingLen = rRange(95, 180);
             s.botWingLen = Math.round(s.topWingLen * 0.72);
@@ -378,7 +399,6 @@ function buildSeededTargetPose(seedStr, anchor) {
     ];
     const pal = pick(palettes);
     const topLen = rRange(85, 180);
-    const hasGap = rng() > 0.3;
     return applyLocksToState({
         ...captureAnimatableSnapshot().state,
         strokeColor: pal.c1,
@@ -388,8 +408,10 @@ function buildSeededTargetPose(seedStr, anchor) {
         circleRadius: rRange(32, 60),
         ringStrokeWidth: rRange(5, 13),
         ringFillOpacity: Number((rng() * 0.28).toFixed(2)),
-        ringGapDeg: hasGap ? rRange(24, 125) : 0,
-        ringRotate: hasGap ? rRange(-135, 135) : 0,
+        ringGapDeg: 0,
+        ringRotate: 0,
+        coreAura: rRange(15, 80),
+        orbitals: rng() > 0.45 ? rRange(4, 10) : 0,
         wingStrokeWidth: rRange(4, 10),
         wingGap: rRange(14, 44),
         topWingLen: topLen,
@@ -480,9 +502,9 @@ export function setIdleMode(mode) {
                 state.ringGapDeg = Number(Math.max(0, b.ringGapDeg + wave * 8).toFixed(1));
             }
         } else if (mode === 'orbit') {
-            if (!isKeyLocked('ringRotate')) state.ringRotate = Number((((b.ringRotate + elapsed * 42 + 180) % 360) - 180).toFixed(1));
-            if (!isKeyLocked('gradAngle')) state.gradAngle = Number((((b.gradAngle + elapsed * 36 + 180) % 360) - 180).toFixed(1));
-            if (!isKeyLocked('ringGapDeg') && b.ringGapDeg === 0) state.ringGapDeg = 36;
+            if (!isKeyLocked('gradAngle')) state.gradAngle = Number((((b.gradAngle + elapsed * 42 + 180) % 360) - 180).toFixed(1));
+            if (!isKeyLocked('energyFlow') && (b.energyFlow || 0) < 35) state.energyFlow = 60;
+            state._flowPhase = Number((-(elapsed * 45)).toFixed(1));
         } else if (mode === 'flow') {
             if (!isKeyLocked('energyFlow') && (b.energyFlow || 0) < 40) state.energyFlow = 70;
             state._flowPhase = Number((-(elapsed * 55)).toFixed(1));
@@ -532,6 +554,7 @@ export function initTimeline() {
 
     const startSmoothMorphLoop = (explicitSeed = null) => {
         if (isTimelinePlaying) stopTimelinePlayback();
+        stopIdleBehavior(false);
         stopPulseFn();
         isMorphLoopActive = true;
         if (morphLoopBtn) {
@@ -784,13 +807,13 @@ export function initTimeline() {
                 { label: 'Sweep B', easing, state: makeState({ visualStyle: 'holographic', useGradient: true, energyFlow: 90, gradAngle: 140 }) }
             ];
         } else if (presetName === 'spinExpand') {
-            title = 'Spin & Expand';
+            title = 'Pulse & Expand';
             durationSec = 3.2;
             easing = 'easeOutElastic';
             frames = [
-                { label: 'Origin', easing, state: makeState({ ringGapDeg: 32, ringRotate: -160 }) },
-                { label: 'Flare', easing, state: makeState({ ringGapDeg: 92, ringRotate: 20, topWingLen: Math.min(200, base.topWingLen + 32), wingGap: Math.min(60, base.wingGap + 14), wingAngle: 9, glowBlur: 20 }) },
-                { label: 'Resolve', easing, state: makeState({ ringGapDeg: 32, ringRotate: 175 }) }
+                { label: 'Origin', easing, state: makeState({ ringGapDeg: 0, ringRotate: 0, gradAngle: -160 }) },
+                { label: 'Flare', easing, state: makeState({ ringGapDeg: 0, ringRotate: 0, coreAura: 80, energyFlow: 75, gradAngle: 20, topWingLen: Math.min(200, base.topWingLen + 32), wingGap: Math.min(60, base.wingGap + 14), wingAngle: 9, glowBlur: 20 }) },
+                { label: 'Resolve', easing, state: makeState({ ringGapDeg: 0, ringRotate: 0, gradAngle: 175 }) }
             ];
         } else if (presetName === 'glitchBurst') {
             title = 'Glitch Burst';
@@ -798,8 +821,8 @@ export function initTimeline() {
             easing = 'easeInOutBack';
             frames = [
                 { label: 'Clean', easing, state: makeState({ visualStyle: 'classic', wingBalance: 0, wingAngle: 0 }) },
-                { label: 'Spike L', easing, state: makeState({ visualStyle: 'glitch', useGradient: true, wingBalance: -24, wingAngle: -11, ringGapDeg: 68, energyFlow: 90 }) },
-                { label: 'Spike R', easing, state: makeState({ visualStyle: 'glitch', useGradient: true, wingBalance: 26, wingAngle: 12, ringGapDeg: 45, energyFlow: 95 }) },
+                { label: 'Spike L', easing, state: makeState({ visualStyle: 'glitch', useGradient: true, wingBalance: -24, wingAngle: -11, ringGapDeg: 0, ringRotate: 0, coreAura: 65, energyFlow: 90 }) },
+                { label: 'Spike R', easing, state: makeState({ visualStyle: 'glitch', useGradient: true, wingBalance: 26, wingAngle: 12, ringGapDeg: 0, ringRotate: 0, coreAura: 55, energyFlow: 95 }) },
                 { label: 'Settle', easing, state: makeState({ visualStyle: 'classic', wingBalance: 0, wingAngle: 0 }) }
             ];
         } else if (presetName === 'stingerPopIn') {
@@ -817,10 +840,10 @@ export function initTimeline() {
             durationSec = 3.5;
             easing = 'easeInOutExpo';
             frames = [
-                { label: 'Tucked', easing, state: makeState({ wingGap: 6, topWingLen: 20, botWingLen: 14, wingOffsetY: -10, ringGapDeg: 110, glowOpacity: 0.15 }) },
+                { label: 'Tucked', easing, state: makeState({ wingGap: 6, topWingLen: 20, botWingLen: 14, wingOffsetY: -10, ringGapDeg: 0, ringRotate: 0, glowOpacity: 0.15 }) },
                 { label: 'Hold Start', easing: 'linear', state: makeState({}) },
                 { label: 'Hold End', easing: 'easeInOutExpo', state: makeState({}) },
-                { label: 'Retract', easing: 'easeInOutExpo', state: makeState({ wingGap: 6, topWingLen: 20, botWingLen: 14, wingOffsetY: 10, ringGapDeg: 110, glowOpacity: 0.15 }) }
+                { label: 'Retract', easing: 'easeInOutExpo', state: makeState({ wingGap: 6, topWingLen: 20, botWingLen: 14, wingOffsetY: 10, ringGapDeg: 0, ringRotate: 0, glowOpacity: 0.15 }) }
             ];
         } else if (presetName === 'stingerBugPulse') {
             title = 'Bug Pulse Stinger';
@@ -831,6 +854,27 @@ export function initTimeline() {
                 { label: 'Energy Peak', easing, state: makeState({ glowBlur: Math.min(30, base.glowBlur + 12), energyFlow: 85, wingCurve: base.wingCurve + 8, topWingLen: Math.min(200, base.topWingLen + 14) }) },
                 { label: 'Hold', easing: 'linear', state: makeState({}) },
                 { label: 'Rest', easing, state: makeState({}) }
+            ];
+        } else if (presetName === 'assembleCenter') {
+            title = 'Assemble from Center';
+            durationSec = 2.8;
+            easing = 'easeOutBack';
+            playMode = 'once';
+            frames = [
+                { label: 'Core Seed', easing: 'easeInOutExpo', state: makeState({ circleRadius: Math.max(18, base.circleRadius * 0.45), wingGap: 0, topWingLen: 15, botWingLen: 10, orbitals: 0, coreAura: 0, glowBlur: 2, glowOpacity: 0.25 }) },
+                { label: 'Snap Out', easing: 'easeOutBack', state: makeState({ circleRadius: base.circleRadius, wingGap: Math.max(10, base.wingGap * 0.6), topWingLen: base.topWingLen * 0.72, botWingLen: base.botWingLen * 0.72, glowBlur: Math.min(28, base.glowBlur + 8), glowOpacity: 1 }) },
+                { label: 'Lock Final', easing: 'easeInOutCubic', state: makeState({}) }
+            ];
+        } else if (presetName === 'glitchBoot') {
+            title = 'Glitch Boot Intro';
+            durationSec = 2.2;
+            easing = 'easeInOutExpo';
+            playMode = 'once';
+            frames = [
+                { label: 'Blackout', easing: 'linear', state: makeState({ visualStyle: 'glitch', useGradient: true, glowOpacity: 0.15, wingBalance: -30, wingAngle: -12, topWingLen: 40, botWingLen: 25 }) },
+                { label: 'Sync Spike', easing: 'easeOutBack', state: makeState({ visualStyle: 'glitch', useGradient: true, glowOpacity: 0.95, wingBalance: 22, wingAngle: 9, topWingLen: base.topWingLen + 18, energyFlow: 95 }) },
+                { label: 'Stabilize', easing: 'easeInOutCubic', state: makeState({ visualStyle: 'glitch', useGradient: true, wingBalance: -8, wingAngle: -3, energyFlow: 40 }) },
+                { label: 'Online', easing: 'easeInOutCubic', state: makeState({}) }
             ];
         }
 

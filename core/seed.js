@@ -24,12 +24,83 @@ export function base64ToUtf8(b64) {
 }
 
 const VALID_VISUAL_STYLES = new Set(['classic', 'plasma', 'holographic', 'glitch', 'bloom', 'minimal', 'aggressive']);
+const VALID_CORE_SHAPES = new Set(['circle', 'hexagon', 'octagon', 'diamond']);
+const VALID_WING_TIPS = new Set(['none', 'taper', 'chevron', 'dots']);
 const isValidHex6 = (s) => typeof s === 'string' && /^[0-9A-Fa-f]{6}$/.test(s);
+const normalizeHex6 = (hex, fallback = '6b66ff') => {
+    const clean = String(hex || '').trim().replace(/^#/, '');
+    if (/^[0-9A-Fa-f]{6}$/.test(clean)) return clean;
+    if (/^[0-9A-Fa-f]{3}$/.test(clean)) return clean.split('').map(c => c + c).join('');
+    return fallback;
+};
 const clampNum = (val, min, max, fallback) => {
     const n = parseFloat(val);
     if (!Number.isFinite(n)) return fallback;
     return Math.max(min, Math.min(max, n));
 };
+const NUMERIC_RANGES = {
+    circleRadius: [10, 120, 44],
+    ringStrokeWidth: [1, 30, 7],
+    wingStrokeWidth: [1, 30, 7],
+    wingGap: [0, 120, 24],
+    topWingLen: [15, 260, 115],
+    botWingLen: [10, 260, 85],
+    wingSpacing: [4, 100, 24],
+    wingOffsetY: [-50, 50, 4],
+    botInnerInset: [-40, 60, 0],
+    wingAngle: [-45, 45, 0],
+    wingCurve: [-60, 60, 0],
+    glowBlur: [0, 50, 10],
+    glowOpacity: [0.05, 1, 1],
+    ringFillOpacity: [0, 1, 0],
+    fontSize: [10, 80, 30],
+    letterSpacing: [0, 40, 12],
+    wingBalance: [-50, 50, 0],
+    ringGapDeg: [0, 180, 0],
+    ringRotate: [-180, 180, 0],
+    innerRingRadius: [0, 60, 0],
+    textOffsetY: [20, 140, 58],
+    gradAngle: [-180, 180, 0],
+    energyFlow: [0, 100, 0],
+    wingLag: [0, 100, 0],
+    orbitals: [0, 12, 0],
+    coreAura: [0, 100, 0]
+};
+const HEX_COLORS = new Set(['strokeColor', 'secondaryColor', 'bgColor']);
+
+/**
+ * Sanitizes a partial state patch: clamps numeric ranges, validates #RRGGBB hexes,
+ * and rejects unknown visualStyle values.
+ */
+export function sanitizeStatePatch(patch) {
+    if (!patch || typeof patch !== 'object' || Array.isArray(patch)) return {};
+    const out = {};
+    for (const [key, val] of Object.entries(patch)) {
+        if (key in NUMERIC_RANGES) {
+            const [min, max, fallback] = NUMERIC_RANGES[key];
+            if (val !== null && val !== '' && typeof val !== 'boolean' && Number.isFinite(Number(val))) {
+                out[key] = clampNum(val, min, max, fallback);
+            }
+        } else if (HEX_COLORS.has(key)) {
+            if (key === 'bgColor' && val === 'transparent') {
+                out[key] = 'transparent';
+            } else if (typeof val === 'string' && /^#[0-9A-Fa-f]{6}$/.test(val.trim())) {
+                out[key] = val.trim();
+            }
+        } else if (key === 'visualStyle') {
+            if (VALID_VISUAL_STYLES.has(val)) out[key] = val;
+        } else if (key === 'coreShape') {
+            if (VALID_CORE_SHAPES.has(val)) out[key] = val;
+        } else if (key === 'wingTipStyle') {
+            if (VALID_WING_TIPS.has(val)) out[key] = val;
+        } else if (key === 'lineCap') {
+            if (val === 'round' || val === 'butt') out[key] = val;
+        } else {
+            out[key] = val;
+        }
+    }
+    return out;
+}
 
 export function encodeStateToCode(s) {
     const msgToken = s.encodedMessage ? utf8ToBase64(s.encodedMessage) : '';
@@ -49,8 +120,8 @@ export function encodeStateToCode(s) {
         Math.round(s.glowOpacity * 100),
         Math.round(s.ringFillOpacity * 100),
         s.lineCap === 'round' ? 1 : 0,
-        (s.strokeColor || '#6b66ff').replace('#', ''),
-        s.useGradient ? (s.secondaryColor || '#38bdf8').replace('#', '') : '0',
+        normalizeHex6(s.strokeColor, '6b66ff'),
+        s.useGradient ? normalizeHex6(s.secondaryColor, '38bdf8') : '0',
         msgToken,
         s.showText ? 1 : 0,
         utf8ToBase64(s.brandText || 'SOLOPASS'),
@@ -65,7 +136,11 @@ export function encodeStateToCode(s) {
         s.textOffsetY || 58,
         s.gradAngle || 0,
         s.visualStyle || 'classic',
-        s.energyFlow || 0
+        s.energyFlow || 0,
+        s.coreShape || 'circle',
+        s.orbitals || 0,
+        s.coreAura || 0,
+        s.wingTipStyle || 'none'
     ].join('|');
     return `SP2-${btoa(payload).replace(/=+$/, '')}`;
 }
@@ -146,6 +221,10 @@ export function decodeSeedDetailed(codeStr, targetState = null) {
             patch.gradAngle = p.length >= 30 ? clampNum(p[29], -180, 180, 0) : 0;
             patch.visualStyle = p.length >= 31 && VALID_VISUAL_STYLES.has(p[30]) ? p[30] : 'classic';
             patch.energyFlow = p.length >= 32 ? clampNum(p[31], 0, 100, 0) : 0;
+            patch.coreShape = p.length >= 33 && VALID_CORE_SHAPES.has(p[32]) ? p[32] : 'circle';
+            patch.orbitals = p.length >= 34 ? clampNum(p[33], 0, 12, 0) : 0;
+            patch.coreAura = p.length >= 35 ? clampNum(p[34], 0, 100, 0) : 0;
+            patch.wingTipStyle = p.length >= 36 && VALID_WING_TIPS.has(p[35]) ? p[35] : 'none';
         } else {
             if (!isValidHex6(p[12])) {
                 return { ok: false, error: 'Legacy SP1 seed has invalid color hex.' };

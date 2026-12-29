@@ -21,7 +21,14 @@ try {
     const page = await browser.newPage();
     page.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`));
     page.on('console', (msg) => {
-        if (msg.type() === 'error') errors.push(`console.error: ${msg.text()}`);
+        if (msg.type() !== 'error') return;
+        const text = msg.text();
+        const url = msg.location()?.url || '';
+        // The optional local LLM health probe on :11440 isn't running in CI.
+        if (url.startsWith('http://127.0.0.1:11440/') && text.includes('ERR_CONNECTION_REFUSED')) {
+            return;
+        }
+        errors.push(`console.error: ${text}${url ? ` (${url})` : ''}`);
     });
 
     // 1. Verify unit test runner page

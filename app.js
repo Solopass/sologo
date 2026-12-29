@@ -9,6 +9,7 @@ import { initTimeline } from './animation/timeline.js';
 import { initControls } from './ui/controls.js';
 import { initExporters, copyTextToClipboard } from './export/exporters.js';
 import { initCopilot } from './ai/copilot.js';
+import { initDirector } from './ui/director.js';
 
 function initOpticalSyncAndExtras({ pushHistory }) {
     // 3-Band Audio-Reactive Mode (Mic + Dropped MP3/WAV)
@@ -496,6 +497,10 @@ initExporters({
     applyInterpolatedTimeline: timelineApi.applyInterpolatedTimeline
 });
 initCopilot({
+    pushHistory: controlsApi.pushHistory,
+    timelineApi
+});
+initDirector({
     pushHistory: controlsApi.pushHistory,
     timelineApi
 });

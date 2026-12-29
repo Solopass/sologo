@@ -52,7 +52,8 @@ const expectedContracts = {
     'data-reset-section': ['colors', 'ring', 'text', 'wings'],
     'data-lock-group': ['colors', 'glow', 'ring', 'text', 'wings'],
     'data-harmony': ['analogous', 'complementary', 'cyberpunk', 'triadic'],
-    'data-cap': ['butt', 'round']
+    'data-cap': ['butt', 'round'],
+    'data-director-nudge': ['color', 'glow', 'keep', 'minimal', 'sharper']
 };
 
 for (const [attr, expected] of Object.entries(expectedContracts)) {

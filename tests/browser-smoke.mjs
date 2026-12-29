@@ -54,6 +54,17 @@ try {
         const badIdle = api.setIdleMode('bad');
         const badMode = api.setMode('bad');
         const okPreset = api.applyPreset('plasma');
+        const okAssemble = api.applyMotionPreset('assembleCenter');
+        const okGlitchBoot = api.applyMotionPreset('glitchBoot');
+
+        // Verify Brand Kit save + apply-while-playing restores saved color cleanly
+        const savedStroke = api.getState().strokeColor;
+        document.getElementById('saveBrandKitBtn')?.click();
+        api.setState({ strokeColor: '#22d3ee' });
+        api.playTimeline();
+        const applyKitBtn = document.querySelector('#brandKitStrip button[title^="Apply Brand Kit"]');
+        applyKitBtn?.click();
+        const restoredStroke = api.getState().strokeColor;
         unsub();
 
         return {
@@ -65,9 +76,17 @@ try {
                 && badIdle === false
                 && badMode === false
                 && okPreset === true
+                && okAssemble === true
+                && okGlitchBoot === true
+                && Boolean(applyKitBtn)
+                && restoredStroke === savedStroke
                 && events.length >= 2,
             st,
-            events
+            events,
+            okAssemble,
+            okGlitchBoot,
+            restoredStroke,
+            savedStroke
         };
     });
 

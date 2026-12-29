@@ -26,11 +26,18 @@ try {
 
     // 1. Verify unit test runner page
     await page.goto(`${BASE_URL}/tests/test.html`, { waitUntil: 'networkidle' });
-    const testText = await page.textContent('body');
-    if (!testText || /FAIL/i.test(testText)) {
-        throw new Error(`Browser unit tests failed:\n${testText}`);
+    const testSummary = await page.evaluate(() => {
+        const el = document.getElementById('summary');
+        return el ? {
+            text: el.textContent,
+            passed: Number(el.dataset.passed),
+            failed: Number(el.dataset.failed),
+        } : null;
+    });
+    if (!testSummary || !Number.isFinite(testSummary.passed) || testSummary.passed <= 0 || testSummary.failed !== 0) {
+        throw new Error(`Browser unit tests failed: ${JSON.stringify(testSummary)}`);
     }
-    console.log('PASS: tests/test.html');
+    console.log(`PASS: tests/test.html (${testSummary.text})`);
 
     // 2. Load studio & verify SOLOPASS_API live control + validation
     await page.goto(`${BASE_URL}/`, { waitUntil: 'networkidle' });

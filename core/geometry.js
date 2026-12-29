@@ -219,7 +219,7 @@ ${gradStops}
             const oy = cy + Math.sin(a) * orbR;
             nodes.push(`<circle cx="${ox.toFixed(1)}" cy="${oy.toFixed(1)}" r="${Math.max(2, s.ringStrokeWidth * 0.36).toFixed(1)}" fill="${s.secondaryColor || s.strokeColor}" stroke="none" />`);
         }
-        orbitalsMarkup = `\n    <!-- Orbital Energy Nodes -->\n    ${nodes.join('\n    ')}`;
+        orbitalsMarkup = `\n    <!-- Orbital Energy Nodes -->\n    <g class="sp-orbitals">\n    ${nodes.join('\n    ')}\n    </g>`;
     }
 
     const tipStyle = s.wingTipStyle || 'none';

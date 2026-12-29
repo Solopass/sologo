@@ -534,7 +534,9 @@ export function encodeApng(pngFrames, fps = 24, numPlays = 0) {
  * Pure CSS @keyframes animated SVG (zero <script>), safe for <img> and GitHub READMEs.
  */
 export function generateCssAnimatedSvg(s = state, { durationSec = 3.0 } = {}) {
-    const dur = Math.max(0.8, Number(durationSec) || 3.0).toFixed(2);
+    const dur = Math.max(0.8, Number(durationSec) || 3.0);
+    const durStr = dur.toFixed(2);
+    const { cx, cy } = getSvgDimensions(s);
     const baseSvg = generateSVGString(s, { forExport: true, includeGuides: false });
     const styleBlock = `
   <style>
@@ -546,18 +548,25 @@ export function generateCssAnimatedSvg(s = state, { durationSec = 3.0 } = {}) {
       from { transform: rotate(0deg); }
       to { transform: rotate(360deg); }
     }
-    .sp-anim-root { transform-origin: center; transform-box: fill-box; animation: sp-glow ${dur}s ease-in-out infinite; }
-    .sp-anim-spin { transform-origin: center; transform-box: fill-box; animation: sp-spin ${(Number(dur) * 2).toFixed(2)}s linear infinite; }
+    @keyframes sp-spin-rev {
+      from { transform: rotate(360deg); }
+      to { transform: rotate(0deg); }
+    }
+    .sp-anim-root { transform-origin: ${cx}px ${cy}px; transform-box: view-box; animation: sp-glow ${durStr}s ease-in-out infinite; }
+    .sp-anim-spin { transform-origin: ${cx}px ${cy}px; transform-box: view-box; animation: sp-spin ${(dur * 2.5).toFixed(2)}s linear infinite; }
+    .sp-anim-orbit { transform-origin: ${cx}px ${cy}px; transform-box: view-box; animation: sp-spin-rev ${(dur * 3.5).toFixed(2)}s linear infinite; }
   </style>`;
     let out = baseSvg.replace('</defs>', `</defs>${styleBlock}`);
     out = out.replace('<g filter="url(#neonGlow)"', '<g class="sp-anim-root" filter="url(#neonGlow)"');
     out = out.replace('<g  fill="none"', '<g class="sp-anim-root" fill="none"');
-    if ((s.ringGapDeg || 0) > 0) {
-        if ((s.coreShape || 'circle') === 'circle') {
-            out = out.replace('<!-- Center Ring -->\n    <circle ', '<!-- Center Ring -->\n    <circle class="sp-anim-spin" ');
-        } else {
-            out = out.replace('<!-- Center Ring -->\n    <polygon ', '<!-- Center Ring -->\n    <polygon class="sp-anim-spin" ');
-        }
+    const shape = s.coreShape || 'circle';
+    if (shape !== 'circle') {
+        out = out.replace('<!-- Center Ring -->\n    <polygon ', '<!-- Center Ring -->\n    <polygon class="sp-anim-spin" ');
+    } else if ((s.ringGapDeg || 0) > 0) {
+        out = out.replace('<!-- Center Ring -->\n    <circle ', '<!-- Center Ring -->\n    <circle class="sp-anim-spin" ');
+    }
+    if ((s.orbitals || 0) > 0) {
+        out = out.replace('<g class="sp-orbitals">', '<g class="sp-orbitals sp-anim-orbit">');
     }
     return out;
 }

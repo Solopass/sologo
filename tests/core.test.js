@@ -354,9 +354,10 @@ export function runAllTests() {
         assert(cssSvg.includes('class="sp-anim-root"'), 'CSS SVG applies sp-anim-root class');
         assert(!cssSvg.includes('<script'), 'CSS SVG contains no script tag');
 
-        const cssSvgHex = generateCssAnimatedSvg({ ...DEFAULTS, coreShape: 'hexagon', ringGapDeg: 40, glowBlur: 0 }, { durationSec: 2.5 });
+        const cssSvgHex = generateCssAnimatedSvg({ ...DEFAULTS, coreShape: 'hexagon', ringGapDeg: 0, orbitals: 6, glowBlur: 0 }, { durationSec: 2.5 });
         assert(cssSvgHex.includes('class="sp-anim-root"'), 'CSS SVG applies sp-anim-root when glowBlur is 0');
-        assert(cssSvgHex.includes('<polygon class="sp-anim-spin"'), 'CSS SVG applies sp-anim-spin to non-circle core shapes');
+        assert(cssSvgHex.includes('<polygon class="sp-anim-spin"'), 'CSS SVG spins closed non-circle core shapes');
+        assert(cssSvgHex.includes('class="sp-orbitals sp-anim-orbit"'), 'CSS SVG counter-rotates orbital nodes');
 
         const wc = generateWebComponentCode(DEFAULTS);
         assert(wc.includes('customElements.define'), 'Web component registers element');

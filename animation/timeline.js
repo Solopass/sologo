@@ -25,12 +25,14 @@ let motionTimeline = {
     keyframes: [
         captureAnimatableSnapshot('Origin'),
         {
-            label: 'Portal Surge',
+            label: 'Aura Surge',
             easing: 'easeInOutCubic',
             state: {
                 ...captureAnimatableSnapshot().state,
-                ringGapDeg: 48,
-                ringRotate: 25,
+                ringGapDeg: 0,
+                ringRotate: 0,
+                coreAura: 65,
+                energyFlow: 60,
                 topWingLen: 142,
                 botWingLen: 98,
                 wingGap: 30,
@@ -309,8 +311,10 @@ export function generateSeededMotion(seedStr) {
             s.wingCurve = -rRange(6, 12);
             s.glowBlur = Math.max(4, base.glowBlur - 4);
         } else if (archetype === 'Portal Surge' || archetype === 'Warp Core') {
-            s.ringGapDeg = rRange(40, 135);
-            s.ringRotate = rRange(-130, 130);
+            s.ringGapDeg = 0;
+            s.ringRotate = 0;
+            s.coreAura = rRange(45, 95);
+            s.energyFlow = rRange(50, 95);
             s.ringFillOpacity = Number((0.1 + rng() * 0.25).toFixed(2));
             s.glowBlur = rRange(16, 28);
             s.topWingLen = Math.min(185, base.topWingLen + rRange(18, 52));
@@ -321,14 +325,17 @@ export function generateSeededMotion(seedStr) {
             s.topWingLen = rRange(115, 185);
             s.botWingLen = Math.round(s.topWingLen * (0.6 + rng() * 0.25));
         } else if (archetype === 'Orbital Spin') {
-            s.ringGapDeg = rRange(45, 110);
-            s.ringRotate = Math.round(-165 + phase * 330);
+            s.ringGapDeg = 0;
+            s.ringRotate = 0;
+            s.orbitals = Math.max(base.orbitals || 0, rRange(4, 10));
+            s.gradAngle = Math.round(-165 + phase * 330);
             s.wingBalance = (i % 2 === 1 ? 1 : -1) * rRange(8, 24);
             s.glowBlur = rRange(12, 26);
         } else {
             s.circleRadius = rRange(36, 58);
-            s.ringGapDeg = rng() > 0.35 ? rRange(20, 105) : 0;
-            s.ringRotate = rRange(-95, 95);
+            s.ringGapDeg = 0;
+            s.ringRotate = 0;
+            s.coreAura = rRange(20, 80);
             s.wingGap = rRange(14, 42);
             s.topWingLen = rRange(95, 180);
             s.botWingLen = Math.round(s.topWingLen * 0.72);
@@ -378,7 +385,6 @@ function buildSeededTargetPose(seedStr, anchor) {
     ];
     const pal = pick(palettes);
     const topLen = rRange(85, 180);
-    const hasGap = rng() > 0.3;
     return applyLocksToState({
         ...captureAnimatableSnapshot().state,
         strokeColor: pal.c1,
@@ -388,8 +394,10 @@ function buildSeededTargetPose(seedStr, anchor) {
         circleRadius: rRange(32, 60),
         ringStrokeWidth: rRange(5, 13),
         ringFillOpacity: Number((rng() * 0.28).toFixed(2)),
-        ringGapDeg: hasGap ? rRange(24, 125) : 0,
-        ringRotate: hasGap ? rRange(-135, 135) : 0,
+        ringGapDeg: 0,
+        ringRotate: 0,
+        coreAura: rRange(15, 80),
+        orbitals: rng() > 0.45 ? rRange(4, 10) : 0,
         wingStrokeWidth: rRange(4, 10),
         wingGap: rRange(14, 44),
         topWingLen: topLen,
@@ -480,9 +488,9 @@ export function setIdleMode(mode) {
                 state.ringGapDeg = Number(Math.max(0, b.ringGapDeg + wave * 8).toFixed(1));
             }
         } else if (mode === 'orbit') {
-            if (!isKeyLocked('ringRotate')) state.ringRotate = Number((((b.ringRotate + elapsed * 42 + 180) % 360) - 180).toFixed(1));
-            if (!isKeyLocked('gradAngle')) state.gradAngle = Number((((b.gradAngle + elapsed * 36 + 180) % 360) - 180).toFixed(1));
-            if (!isKeyLocked('ringGapDeg') && b.ringGapDeg === 0) state.ringGapDeg = 36;
+            if (!isKeyLocked('gradAngle')) state.gradAngle = Number((((b.gradAngle + elapsed * 42 + 180) % 360) - 180).toFixed(1));
+            if (!isKeyLocked('energyFlow') && (b.energyFlow || 0) < 35) state.energyFlow = 60;
+            state._flowPhase = Number((-(elapsed * 45)).toFixed(1));
         } else if (mode === 'flow') {
             if (!isKeyLocked('energyFlow') && (b.energyFlow || 0) < 40) state.energyFlow = 70;
             state._flowPhase = Number((-(elapsed * 55)).toFixed(1));
@@ -784,13 +792,13 @@ export function initTimeline() {
                 { label: 'Sweep B', easing, state: makeState({ visualStyle: 'holographic', useGradient: true, energyFlow: 90, gradAngle: 140 }) }
             ];
         } else if (presetName === 'spinExpand') {
-            title = 'Spin & Expand';
+            title = 'Pulse & Expand';
             durationSec = 3.2;
             easing = 'easeOutElastic';
             frames = [
-                { label: 'Origin', easing, state: makeState({ ringGapDeg: 32, ringRotate: -160 }) },
-                { label: 'Flare', easing, state: makeState({ ringGapDeg: 92, ringRotate: 20, topWingLen: Math.min(200, base.topWingLen + 32), wingGap: Math.min(60, base.wingGap + 14), wingAngle: 9, glowBlur: 20 }) },
-                { label: 'Resolve', easing, state: makeState({ ringGapDeg: 32, ringRotate: 175 }) }
+                { label: 'Origin', easing, state: makeState({ ringGapDeg: 0, ringRotate: 0, gradAngle: -160 }) },
+                { label: 'Flare', easing, state: makeState({ ringGapDeg: 0, ringRotate: 0, coreAura: 80, energyFlow: 75, gradAngle: 20, topWingLen: Math.min(200, base.topWingLen + 32), wingGap: Math.min(60, base.wingGap + 14), wingAngle: 9, glowBlur: 20 }) },
+                { label: 'Resolve', easing, state: makeState({ ringGapDeg: 0, ringRotate: 0, gradAngle: 175 }) }
             ];
         } else if (presetName === 'glitchBurst') {
             title = 'Glitch Burst';
@@ -798,8 +806,8 @@ export function initTimeline() {
             easing = 'easeInOutBack';
             frames = [
                 { label: 'Clean', easing, state: makeState({ visualStyle: 'classic', wingBalance: 0, wingAngle: 0 }) },
-                { label: 'Spike L', easing, state: makeState({ visualStyle: 'glitch', useGradient: true, wingBalance: -24, wingAngle: -11, ringGapDeg: 68, energyFlow: 90 }) },
-                { label: 'Spike R', easing, state: makeState({ visualStyle: 'glitch', useGradient: true, wingBalance: 26, wingAngle: 12, ringGapDeg: 45, energyFlow: 95 }) },
+                { label: 'Spike L', easing, state: makeState({ visualStyle: 'glitch', useGradient: true, wingBalance: -24, wingAngle: -11, ringGapDeg: 0, ringRotate: 0, coreAura: 65, energyFlow: 90 }) },
+                { label: 'Spike R', easing, state: makeState({ visualStyle: 'glitch', useGradient: true, wingBalance: 26, wingAngle: 12, ringGapDeg: 0, ringRotate: 0, coreAura: 55, energyFlow: 95 }) },
                 { label: 'Settle', easing, state: makeState({ visualStyle: 'classic', wingBalance: 0, wingAngle: 0 }) }
             ];
         } else if (presetName === 'stingerPopIn') {
@@ -817,10 +825,10 @@ export function initTimeline() {
             durationSec = 3.5;
             easing = 'easeInOutExpo';
             frames = [
-                { label: 'Tucked', easing, state: makeState({ wingGap: 6, topWingLen: 20, botWingLen: 14, wingOffsetY: -10, ringGapDeg: 110, glowOpacity: 0.15 }) },
+                { label: 'Tucked', easing, state: makeState({ wingGap: 6, topWingLen: 20, botWingLen: 14, wingOffsetY: -10, ringGapDeg: 0, ringRotate: 0, glowOpacity: 0.15 }) },
                 { label: 'Hold Start', easing: 'linear', state: makeState({}) },
                 { label: 'Hold End', easing: 'easeInOutExpo', state: makeState({}) },
-                { label: 'Retract', easing: 'easeInOutExpo', state: makeState({ wingGap: 6, topWingLen: 20, botWingLen: 14, wingOffsetY: 10, ringGapDeg: 110, glowOpacity: 0.15 }) }
+                { label: 'Retract', easing: 'easeInOutExpo', state: makeState({ wingGap: 6, topWingLen: 20, botWingLen: 14, wingOffsetY: 10, ringGapDeg: 0, ringRotate: 0, glowOpacity: 0.15 }) }
             ];
         } else if (presetName === 'stingerBugPulse') {
             title = 'Bug Pulse Stinger';

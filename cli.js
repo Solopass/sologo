@@ -20,7 +20,7 @@
  *   bun cli.js test
  */
 import http from 'node:http';
-import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, extname, isAbsolute, join, normalize, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import readline from 'node:readline';
@@ -30,7 +30,9 @@ import { encodeStateToCode, decodeSeedDetailed, sanitizeStatePatch } from './cor
 import { encodeMessageToState } from './core/cipher.js';
 import { buildStealthMessageTimeline, buildBeaconMessageTimeline } from './core/message-motion.js';
 import { applyEasingCurve } from './animation/timeline.js';
-import { buildZipBlob, encodeGif89a } from './export/exporters.js';
+import { buildZipBlob, encodeGif89a, generateCssAnimatedSvg } from './export/exporters.js';
+import { ARCHETYPE_IDS, createSeededRng, generateCandidate, mutateState } from './core/grammar.js';
+import { selectDiverseTop } from './core/scorer.js';
 import { runAllTests } from './tests/core.test.js';
 
 const ROOT_DIR = dirname(fileURLToPath(import.meta.url));
@@ -735,7 +737,7 @@ async function main() {
         const frameCount = Math.max(4, Math.min(48, Number(flags.frames || 16)));
         const timeline = flags.message
             ? generateTimelineResult(flags)
-            : { keyframes: [{ state: s }, { state: { ...s, ringRotate: (s.ringRotate || 0) + 180 } }], durationSec: 2 };
+            : { keyframes: [{ state: s }, { state: { ...s, gradAngle: (s.gradAngle || 0) + 180, coreAura: 70 } }], durationSec: 2 };
         const svgs = buildGifSvgFrames(s, timeline, frameCount);
         const bgHex = s.bgColor && s.bgColor !== 'transparent' ? s.bgColor : '#0d0d16';
         const frames = await renderSvgFramesWithPlaywright(svgs, dims.width, dims.height, bgHex);
@@ -757,7 +759,7 @@ async function main() {
         const iconBytes = await renderPngWithPlaywright(iconSvg, 512, 512, s.bgColor !== 'transparent' ? s.bgColor : '#0d0d16');
         const timeline = flags.message
             ? generateTimelineResult(flags)
-            : { keyframes: [{ state: s }, { state: { ...s, ringRotate: (s.ringRotate || 0) + 180 } }], durationSec: 2 };
+            : { keyframes: [{ state: s }, { state: { ...s, gradAngle: (s.gradAngle || 0) + 180, coreAura: 70 } }], durationSec: 2 };
         const gifSvgs = buildGifSvgFrames(s, timeline, 12);
         const gifFrames = await renderSvgFramesWithPlaywright(gifSvgs, dims.width, dims.height, s.bgColor !== 'transparent' ? s.bgColor : '#0d0d16');
         const gifBytes = encodeGif89a(gifFrames, dims.width, dims.height, 8);
@@ -773,6 +775,217 @@ async function main() {
         const outPath = String(flags.out || 'solopass-brand-pack.zip');
         writeFileSync(outPath, zipBytes);
         console.log(JSON.stringify({ ok: true, out: outPath, bytes: zipBytes.byteLength, files: 6 }));
+        return;
+    }
+
+    if (cmd === 'batch') {
+        const count = Math.max(1, Math.min(60, parseInt(flags.count || '12', 10) || 12));
+        const archetype = String(flags.archetype || 'all');
+        const palette = flags.palette ? String(flags.palette) : null;
+        const seedStr = String(flags.seed || 'solopass-batch');
+        const brandText = String(flags.brand || 'SOLOPASS');
+        const animate = Boolean(flags.animate);
+        const outDir = resolve(String(flags.out || join('out', 'batch')));
+        mkdirSync(outDir, { recursive: true });
+
+        let likeBase = null;
+        if (flags.like) {
+            const decoded = decodeSeedDetailed(String(flags.like), null);
+            if (!decoded.ok) {
+                throw new Error(`Invalid --like seed: ${decoded.error}`);
+            }
+            likeBase = { ...DEFAULTS, ...decoded.state, ringGapDeg: 0, ringRotate: 0 };
+        }
+
+        const rng = createSeededRng(seedStr);
+        const poolSize = Math.max(count * 4, 24);
+        const pool = [];
+        for (let i = 0; i < poolSize; i++) {
+            const cand = likeBase
+                ? mutateState(likeBase, rng, { brandText: flags.brand ? brandText : null })
+                : generateCandidate(rng, { archetype, palette, brandText });
+            pool.push(cand);
+        }
+
+        const winners = selectDiverseTop(pool, count, {
+            minDistance: likeBase ? 0.25 : 0.48,
+            bgHex: '#0a0a14'
+        });
+
+        const escHtml = (str) => String(str)
+            .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+        const manifest = [];
+        const cards = [];
+        winners.forEach((item, idx) => {
+            const slug = `${String(idx + 1).padStart(2, '0')}-${item.archetype}-${item.state.coreShape}`;
+            const staticSvg = generateSVGString(item.state, { forExport: true, includeGuides: false });
+            const svgFile = `${slug}.svg`;
+            writeFileSync(join(outDir, svgFile), staticSvg, 'utf8');
+
+            let animFile = null;
+            let stageSvg = staticSvg;
+            if (animate) {
+                const animSvg = generateCssAnimatedSvg(item.state, { durationSec: item.motion.durationSec });
+                animFile = `${slug}-anim.svg`;
+                writeFileSync(join(outDir, animFile), animSvg, 'utf8');
+                stageSvg = animSvg;
+            }
+
+            const seedCode = encodeStateToCode(item.state);
+            manifest.push({
+                index: idx + 1,
+                slug,
+                archetype: item.archetype,
+                archetypeLabel: item.archetypeLabel,
+                palette: item.palette.name,
+                score: item.quality.score,
+                motion: item.motion.id,
+                seed: seedCode,
+                svg: svgFile,
+                animatedSvg: animFile
+            });
+
+            const likeCmd = `bun cli.js batch --like ${seedCode} --count 12${animate ? ' --animate' : ''} --out ./out/mutate-${idx + 1}`;
+            const motionClass = animate ? item.motion.motionClass : '';
+            cards.push(`
+    <article class="card" data-seed="${escHtml(seedCode)}">
+      <div class="stage ${motionClass}">${stageSvg}</div>
+      <div class="meta">
+        <div class="row">
+          <h2>#${idx + 1} ${escHtml(item.archetypeLabel)}</h2>
+          <span class="score">${item.quality.score}</span>
+        </div>
+        <p>${escHtml(item.state.coreShape)} · ${escHtml(item.state.wingTipStyle)} tips · ${item.state.orbitals} orbitals · ${escHtml(item.palette.name)}</p>
+        <div class="actions">
+          <button type="button" class="btn-fav" data-seed="${escHtml(seedCode)}">☆ Star</button>
+          <button type="button" class="btn-copy" data-copy="${escHtml(seedCode)}">Copy Seed</button>
+          <button type="button" class="btn-copy" data-copy="${escHtml(likeCmd)}">More Like This</button>
+          <a href="${svgFile}" download>SVG</a>
+          ${animFile ? `<a href="${animFile}" download>Anim</a>` : ''}
+        </div>
+        <code class="seed">${escHtml(seedCode)}</code>
+      </div>
+    </article>`);
+        });
+
+        writeFileSync(join(outDir, 'manifest.json'), JSON.stringify({
+            seed: seedStr,
+            archetype,
+            like: flags.like || null,
+            poolSize,
+            count: winners.length,
+            animate,
+            items: manifest
+        }, null, 2), 'utf8');
+
+        const galleryHtml = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>SOLOPASS Batch Gallery — ${escHtml(seedStr)}</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; padding: 30px; font-family: Inter, system-ui, sans-serif; background: radial-gradient(circle at top, #15172e 0%, #080810 65%); color: #e5e7eb; min-height: 100vh; }
+  header { max-width: 1280px; margin: 0 auto 22px; display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 14px; }
+  h1 { margin: 0 0 4px; font-size: 24px; }
+  .sub { margin: 0; color: #9ca3af; font-size: 13px; }
+  .toolbar { display: flex; gap: 8px; flex-wrap: wrap; }
+  .toolbar button, .actions button, .actions a {
+    background: rgba(99,102,241,0.16); color: #e0e7ff; border: 1px solid rgba(129,140,248,0.35);
+    border-radius: 6px; padding: 5px 10px; font-size: 11px; cursor: pointer; text-decoration: none;
+  }
+  .toolbar button:hover, .actions button:hover, .actions a:hover { background: rgba(99,102,241,0.3); }
+  .card.starred { border-color: rgba(250,204,21,0.65); box-shadow: 0 0 18px rgba(250,204,21,0.15); }
+  .btn-fav.active { background: rgba(250,204,21,0.25); border-color: rgba(250,204,21,0.6); color: #fef08a; }
+  .grid { max-width: 1280px; margin: 0 auto; display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 18px; }
+  .card { background: rgba(14,15,28,0.88); border: 1px solid rgba(255,255,255,0.09); border-radius: 14px; overflow: hidden; display: flex; flex-direction: column; }
+  .card.hidden { display: none; }
+  .stage { background: #0a0a14; padding: 26px 16px; display: flex; align-items: center; justify-content: center; min-height: 175px; }
+  .stage svg { width: 100%; height: auto; max-height: 165px; transform-origin: center; }
+  .m-breathe svg { animation: breathe 3.2s ease-in-out infinite; }
+  .m-float svg { animation: float 3.6s ease-in-out infinite; }
+  .m-surge svg { animation: surge 2.3s ease-in-out infinite; }
+  body.paused .stage svg, body.paused .stage svg * { animation-play-state: paused !important; }
+  @keyframes breathe { 0%,100%{transform:scale(.985);filter:brightness(.95)} 50%{transform:scale(1.035);filter:brightness(1.16)} }
+  @keyframes float { 0%,100%{transform:translateY(3px) scale(.99)} 50%{transform:translateY(-4px) scale(1.02)} }
+  @keyframes surge { 0%,100%{transform:scale(.97);filter:brightness(.92)} 45%{transform:scale(1.04);filter:brightness(1.22)} }
+  .meta { padding: 12px 14px 14px; border-top: 1px solid rgba(255,255,255,0.06); }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  h2 { margin: 0; font-size: 14px; color: #fff; }
+  .score { font-size: 11px; font-weight: 700; color: #6ee7b7; background: rgba(16,185,129,0.14); border: 1px solid rgba(16,185,129,0.3); padding: 2px 7px; border-radius: 999px; }
+  .meta p { margin: 4px 0 10px; font-size: 11px; color: #94a3b8; }
+  .actions { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+  .seed { display: block; font-size: 9px; color: #a5b4fc; background: rgba(0,0,0,0.45); padding: 5px 7px; border-radius: 5px; word-break: break-all; }
+</style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>SOLOPASS Batch Gallery</h1>
+      <p class="sub">${winners.length} closed-ring winners filtered from ${poolSize} candidates · seed <code>${escHtml(seedStr)}</code></p>
+    </div>
+    <div class="toolbar">
+      ${animate ? '<button id="pauseBtn" type="button">Pause Animations</button>' : ''}
+      <button id="filterStarBtn" type="button">Starred Only (0)</button>
+      <button id="copyStarsBtn" type="button">Copy Starred Seeds</button>
+    </div>
+  </header>
+  <main class="grid">${cards.join('\n')}</main>
+  <script>
+    const key = 'solopass_favs_${escHtml(seedStr)}';
+    const favs = new Set(JSON.parse(localStorage.getItem(key) || '[]'));
+    let starredOnly = false;
+    const filterBtn = document.getElementById('filterStarBtn');
+    const syncFavs = () => {
+      localStorage.setItem(key, JSON.stringify([...favs]));
+      filterBtn.textContent = (starredOnly ? 'Show All' : 'Starred Only') + ' (' + favs.size + ')';
+      document.querySelectorAll('.card').forEach(c => {
+        const s = c.dataset.seed;
+        const isFav = favs.has(s);
+        c.classList.toggle('starred', isFav);
+        c.classList.toggle('hidden', starredOnly && !isFav);
+        const b = c.querySelector('.btn-fav');
+        b.classList.toggle('active', isFav);
+        b.textContent = isFav ? '★ Starred' : '☆ Star';
+      });
+    };
+    document.querySelectorAll('.btn-fav').forEach(b => b.addEventListener('click', () => {
+      const s = b.dataset.seed;
+      if (favs.has(s)) favs.delete(s); else favs.add(s);
+      syncFavs();
+    }));
+    document.querySelectorAll('.btn-copy').forEach(b => b.addEventListener('click', async () => {
+      await navigator.clipboard.writeText(b.dataset.copy);
+      const orig = b.textContent;
+      b.textContent = 'Copied!';
+      setTimeout(() => b.textContent = orig, 1100);
+    }));
+    filterBtn.addEventListener('click', () => { starredOnly = !starredOnly; syncFavs(); });
+    document.getElementById('copyStarsBtn').addEventListener('click', async () => {
+      await navigator.clipboard.writeText([...favs].join('\\n'));
+    });
+    const pauseBtn = document.getElementById('pauseBtn');
+    if (pauseBtn) pauseBtn.addEventListener('click', () => {
+      const p = document.body.classList.toggle('paused');
+      pauseBtn.textContent = p ? 'Resume Animations' : 'Pause Animations';
+    });
+    syncFavs();
+  </script>
+</body>
+</html>`;
+        writeFileSync(join(outDir, 'gallery.html'), galleryHtml, 'utf8');
+
+        console.log(JSON.stringify({
+            ok: true,
+            out: outDir,
+            gallery: join(outDir, 'gallery.html'),
+            manifest: join(outDir, 'manifest.json'),
+            poolSize,
+            count: winners.length,
+            archetypes: ARCHETYPE_IDS
+        }));
         return;
     }
 
@@ -799,6 +1012,7 @@ Usage:
   bun cli.js timeline --message "<text>" [--style cyberMorph|plasmaPulse|holoScan|glitchCipher|beacon | --beacon] [--out loop.spmotion]
   bun cli.js gif [--preset <name>] [--message "<text>"] [--fps 12] [--frames 16] [--out solopass.gif]
   bun cli.js pack [--preset <name>] [--message "<text>"] [--out solopass-brand-pack.zip]
+  bun cli.js batch [--count 12] [--archetype all|monolith|aegis|celestial|valkyrie|nova|sentinel] [--palette <id|mood>] [--seed <str>] [--like <SP2-...>] [--animate] [--out ./out/batch]
   bun cli.js mcp
   bun cli.js test`);
 }

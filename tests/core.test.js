@@ -6,6 +6,8 @@ import { generateSVGString, getSvgDimensions } from '../core/geometry.js';
 import { applyEasingCurve } from '../animation/timeline.js';
 import { buildStealthMessageTimeline, buildBeaconMessageTimeline } from '../core/message-motion.js';
 import { buildZipBlob, encodeGif89a, encodeApng, generateCssAnimatedSvg, generateWebComponentCode, generateReactComponentCode } from '../export/exporters.js';
+import { createSeededRng, generateCandidate, mutateState } from '../core/grammar.js';
+import { scoreCandidate, candidateDistance, selectDiverseTop } from '../core/scorer.js';
 
 function assert(cond, msg) {
     if (!cond) throw new Error(msg || 'Assertion failed');
@@ -368,6 +370,34 @@ export function runAllTests() {
             assertEqual(preset.ringGapDeg || 0, 0, `${name} preset has ringGapDeg === 0`);
             assertEqual(preset.ringRotate || 0, 0, `${name} preset has ringRotate === 0`);
         }
+    });
+
+    test('Grammar generates deterministic closed-ring logos and safe mutations', () => {
+        const rngA = createSeededRng('unit-seed-42');
+        const rngB = createSeededRng('unit-seed-42');
+        const a = generateCandidate(rngA, { archetype: 'all' });
+        const b = generateCandidate(rngB, { archetype: 'all' });
+        assertEqual(a.state.coreShape, b.state.coreShape, 'same seed yields same coreShape');
+        assertEqual(a.state.topWingLen, b.state.topWingLen, 'same seed yields same topWingLen');
+        assertEqual(a.state.ringGapDeg, 0, 'candidate ringGapDeg is 0');
+        assertEqual(a.state.ringRotate, 0, 'candidate ringRotate is 0');
+
+        const mut = mutateState({ ...a.state, ringGapDeg: 45, ringRotate: 30 }, createSeededRng('mut-1'));
+        assertEqual(mut.state.ringGapDeg, 0, 'mutation forces closed ringGapDeg');
+        assertEqual(mut.state.ringRotate, 0, 'mutation forces closed ringRotate');
+    });
+
+    test('Scorer rejects open rings and deduplicates similar silhouettes', () => {
+        const openRes = scoreCandidate({ ...DEFAULTS, ringGapDeg: 35, strokeColor: '#38bdf8' });
+        assertEqual(openRes.ok, false, 'open ring rejected');
+        const closedRes = scoreCandidate({ ...DEFAULTS, ringGapDeg: 0, ringRotate: 0, strokeColor: '#38bdf8', secondaryColor: '#6366f1', useGradient: true });
+        assert(closedRes.ok && closedRes.score >= 50, 'valid closed ring passes with good score');
+
+        const rng = createSeededRng('diversity-check');
+        const pool = Array.from({ length: 30 }, () => generateCandidate(rng, { archetype: 'all' }));
+        const top = selectDiverseTop(pool, 6, { minDistance: 0.45 });
+        assertEqual(top.length, 6, 'selectDiverseTop returns requested count');
+        assert(candidateDistance(top[0].state, top[1].state) >= 0.45, 'top selections are visually distinct');
     });
 
     return results;

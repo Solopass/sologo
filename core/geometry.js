@@ -120,11 +120,19 @@ export function generateSVGString(s, {
         ? `\n        <feMergeNode in="blurOuter" />`
         : '';
 
+    const coreAuraVal = Math.max(0, Math.min(100, Number(s.coreAura || 0)));
+    const coreAuraDef = coreAuraVal > 0 ? `
+    <radialGradient id="coreAuraGrad" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="${s.secondaryColor || s.strokeColor}" stop-opacity="${(coreAuraVal / 100 * 0.42).toFixed(2)}" />
+      <stop offset="55%" stop-color="${s.strokeColor}" stop-opacity="${(coreAuraVal / 100 * 0.16).toFixed(2)}" />
+      <stop offset="100%" stop-color="${s.strokeColor}" stop-opacity="0" />
+    </radialGradient>` : '';
+
     const defs = `
   <defs>
     <linearGradient id="solopassGrad" gradientUnits="userSpaceOnUse" x1="60" y1="0" x2="540" y2="0" gradientTransform="rotate(${s.gradAngle || 0} ${cx} ${cy})">
 ${gradStops}
-    </linearGradient>
+    </linearGradient>${coreAuraDef}
     <filter id="neonGlow" x="-40%" y="-40%" width="180%" height="180%">
       <feGaussianBlur stdDeviation="${effectiveGlow.toFixed(1)}" result="blur1" />
       <feGaussianBlur stdDeviation="${(effectiveGlow * 0.42).toFixed(1)}" result="blur2" />${bloomExtraFilter}
@@ -139,6 +147,12 @@ ${gradStops}
     </filter>
   </defs>`;
 
+    const rotRad = ((s.ringRotate || 0) * Math.PI) / 180;
+    const rotHandleX = cx + Math.cos(rotRad) * r;
+    const rotHandleY = cy + Math.sin(rotRad) * r;
+    // Place wingCurve handle on the actual quadratic Bezier midpoint (t=0.5 => 0.5 * curve)
+    const curveHandleX = (rightTopInX + rightTopOutX) / 2;
+    const curveHandleY = topY - effectiveCurve * 0.5;
     const guidesMarkup = includeGuides ? `
   <g stroke="#6366f1" stroke-opacity="0.32" stroke-width="1" stroke-dasharray="4 4">
     <line x1="0" y1="${cy}" x2="${width}" y2="${cy}" />
@@ -146,10 +160,13 @@ ${gradStops}
     <circle cx="${cx}" cy="${cy}" r="${r + gap}" fill="none" />
   </g>
   <g class="direct-handles">
-    <circle data-handle="radius" cx="${cx}" cy="${cy - r}" r="6.5" fill="#0d0d16" stroke="#38bdf8" stroke-width="2" style="cursor:ns-resize" />
-    <circle data-handle="gap" cx="${rightTopInX}" cy="${topY}" r="6.5" fill="#0d0d16" stroke="#a78bfa" stroke-width="2" style="cursor:ew-resize" />
-    <circle data-handle="topLen" cx="${rightTopOutX}" cy="${topY}" r="6.5" fill="#0d0d16" stroke="#818cf8" stroke-width="2" style="cursor:ew-resize" />
-    <circle data-handle="botLen" cx="${rightBotOutX}" cy="${botY}" r="6.5" fill="#0d0d16" stroke="#818cf8" stroke-width="2" style="cursor:ew-resize" />
+    <circle data-handle="radius" cx="${cx}" cy="${cy - r}" r="6.5" fill="#0d0d16" stroke="#38bdf8" stroke-width="2" style="cursor:ns-resize"><title>Drag: Ring Radius</title></circle>
+    <circle data-handle="ringRotate" cx="${rotHandleX.toFixed(1)}" cy="${rotHandleY.toFixed(1)}" r="6" fill="#0d0d16" stroke="#f59e0b" stroke-width="2" style="cursor:grab"><title>Drag: Ring Rotate</title></circle>
+    <circle data-handle="gap" cx="${rightTopInX}" cy="${topY}" r="6.5" fill="#0d0d16" stroke="#a78bfa" stroke-width="2" style="cursor:ew-resize"><title>Drag: Wing Gap</title></circle>
+    <circle data-handle="topLen" cx="${rightTopOutX}" cy="${topY}" r="6.5" fill="#0d0d16" stroke="#818cf8" stroke-width="2" style="cursor:ew-resize"><title>Drag: Top Wing Length</title></circle>
+    <circle data-handle="botLen" cx="${rightBotOutX}" cy="${botY}" r="6.5" fill="#0d0d16" stroke="#818cf8" stroke-width="2" style="cursor:ew-resize"><title>Drag: Bottom Wing Length</title></circle>
+    <circle data-handle="wingCurve" cx="${curveHandleX.toFixed(1)}" cy="${curveHandleY.toFixed(1)}" r="5.5" fill="#0d0d16" stroke="#34d399" stroke-width="2" style="cursor:ns-resize"><title>Drag: Wing Curve</title></circle>
+    <circle data-handle="wingAngle" cx="${leftTopOutX}" cy="${topY}" r="5.5" fill="#0d0d16" stroke="#f472b6" stroke-width="2" style="cursor:ns-resize"><title>Drag: Wing Sweep Angle</title></circle>
   </g>` : '';
 
     const wordmarkMarkup = s.showText ? `
@@ -166,23 +183,81 @@ ${gradStops}
     <text x="${cx + 6}" y="${pillY + 20.5}" text-anchor="middle" fill="#f8fafc" font-family="'JetBrains Mono', 'Inter', monospace" font-weight="600" font-size="12.5" letter-spacing="1.6">${ctaText}</text>
   </g>` : '';
 
+    const coreShape = s.coreShape || 'circle';
+    const buildPolygonPoints = (sides, radius, extraRotDeg = 0) => {
+        const pts = [];
+        const baseRad = (((s.ringRotate || 0) + extraRotDeg - 90) * Math.PI) / 180;
+        for (let i = 0; i < sides; i++) {
+            const a = baseRad + (i * 2 * Math.PI) / sides;
+            pts.push(`${(cx + Math.cos(a) * radius).toFixed(1)},${(cy + Math.sin(a) * radius).toFixed(1)}`);
+        }
+        return pts.join(' ');
+    };
+    let coreShapeMarkup = `<circle cx="${cx}" cy="${cy}" r="${r}" stroke-width="${s.ringStrokeWidth}" fill="${s.strokeColor}" fill-opacity="${s.ringFillOpacity}"${ringDashAttr} />`;
+    if (coreShape === 'hexagon') {
+        coreShapeMarkup = `<polygon points="${buildPolygonPoints(6, r)}" stroke-width="${s.ringStrokeWidth}" fill="${s.strokeColor}" fill-opacity="${s.ringFillOpacity}" />`;
+    } else if (coreShape === 'octagon') {
+        coreShapeMarkup = `<polygon points="${buildPolygonPoints(8, r, 22.5)}" stroke-width="${s.ringStrokeWidth}" fill="${s.strokeColor}" fill-opacity="${s.ringFillOpacity}" />`;
+    } else if (coreShape === 'diamond') {
+        coreShapeMarkup = `<polygon points="${buildPolygonPoints(4, r)}" stroke-width="${s.ringStrokeWidth}" fill="${s.strokeColor}" fill-opacity="${s.ringFillOpacity}" />`;
+    }
+
     const innerR = (s.innerRingRadius || 0) > 0 ? Math.max(4, Math.min(r - 4, s.innerRingRadius)) : 0;
     const innerRingMarkup = innerR > 0
         ? `\n    <circle cx="${cx}" cy="${cy}" r="${innerR}" stroke-width="${Math.max(1.5, s.ringStrokeWidth * 0.45).toFixed(1)}" stroke-opacity="0.75" fill="none" />`
         : '';
 
+    const orbitalCount = Math.max(0, Math.min(12, Math.round(Number(s.orbitals || 0))));
+    let orbitalsMarkup = '';
+    if (orbitalCount > 0) {
+        const orbR = r + Math.max(8, gap * 0.45);
+        const orbAngleBase = (((s.ringRotate || 0) + Number(s._flowPhase || 0) * 0.45) * Math.PI) / 180;
+        const nodes = [];
+        for (let i = 0; i < orbitalCount; i++) {
+            const a = orbAngleBase + (i * 2 * Math.PI) / orbitalCount;
+            const ox = cx + Math.cos(a) * orbR;
+            const oy = cy + Math.sin(a) * orbR;
+            nodes.push(`<circle cx="${ox.toFixed(1)}" cy="${oy.toFixed(1)}" r="${Math.max(2, s.ringStrokeWidth * 0.36).toFixed(1)}" fill="${s.secondaryColor || s.strokeColor}" stroke="none" />`);
+        }
+        orbitalsMarkup = `\n    <!-- Orbital Energy Nodes -->\n    ${nodes.join('\n    ')}`;
+    }
+
+    const tipStyle = s.wingTipStyle || 'none';
+    const buildWingTip = (x, y, dir, sw) => {
+        if (tipStyle === 'none') return '';
+        const sz = Math.max(4, sw * 0.9);
+        if (tipStyle === 'dots') {
+            return `\n      <circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${(sz * 0.52).toFixed(1)}" fill="${s.secondaryColor || s.strokeColor}" stroke="none" />`;
+        }
+        if (tipStyle === 'chevron') {
+            const dx = dir * sz * 0.85;
+            return `\n      <path d="M ${(x - dx).toFixed(1)} ${(y - sz * 0.65).toFixed(1)} L ${(x + dx * 0.35).toFixed(1)} ${y.toFixed(1)} L ${(x - dx).toFixed(1)} ${(y + sz * 0.65).toFixed(1)}" stroke-width="${Math.max(1.5, sw * 0.42).toFixed(1)}" fill="none" />`;
+        }
+        if (tipStyle === 'taper') {
+            const tipX = x + dir * sz * 1.45;
+            return `\n      <polygon points="${x.toFixed(1)},${(y - sz * 0.52).toFixed(1)} ${tipX.toFixed(1)},${y.toFixed(1)} ${x.toFixed(1)},${(y + sz * 0.52).toFixed(1)}" fill="${strokePaint}" stroke="none" />`;
+        }
+        return '';
+    };
+    const leftTips = `${buildWingTip(leftTopOutX, topY, -1, s.wingStrokeWidth)}${buildWingTip(leftBotOutX, botY, -1, s.wingStrokeWidth)}`;
+    const rightTips = `${buildWingTip(rightTopOutX, topY, 1, s.wingStrokeWidth)}${buildWingTip(rightBotOutX, botY, 1, s.wingStrokeWidth)}`;
+
+    const auraMarkup = coreAuraVal > 0
+        ? `\n  <circle cx="${cx}" cy="${cy}" r="${(r * 2.15).toFixed(1)}" fill="url(#coreAuraGrad)" />`
+        : '';
+
     const emblemCore = `
     <!-- Center Ring -->
-    <circle cx="${cx}" cy="${cy}" r="${r}" stroke-width="${s.ringStrokeWidth}" fill="${s.strokeColor}" fill-opacity="${s.ringFillOpacity}"${ringDashAttr} />${innerRingMarkup}
+    ${coreShapeMarkup}${innerRingMarkup}${orbitalsMarkup}
     <!-- Left Wings -->
     <g transform="rotate(${-effectiveAngle} ${cx} ${cy + offsetY})">
       <path d="${leftTopPath}" stroke-width="${s.wingStrokeWidth}" />
-      <path d="${leftBotPath}" stroke-width="${s.wingStrokeWidth}" />${thirdTierMarkup.left}
+      <path d="${leftBotPath}" stroke-width="${s.wingStrokeWidth}" />${thirdTierMarkup.left}${leftTips}
     </g>
     <!-- Right Wings -->
     <g transform="rotate(${effectiveAngle} ${cx} ${cy + offsetY})">
       <path d="${rightTopPath}" stroke-width="${s.wingStrokeWidth}" />
-      <path d="${rightBotPath}" stroke-width="${s.wingStrokeWidth}" />${thirdTierMarkup.right}
+      <path d="${rightBotPath}" stroke-width="${s.wingStrokeWidth}" />${thirdTierMarkup.right}${rightTips}
     </g>`;
 
     const echoMarkup = (s.motionTrail && isTimelinePlaying && !forExport) ? `
@@ -228,7 +303,7 @@ ${gradStops}
 
     return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" role="img" aria-label="${safeTitle} Vector Emblem" data-solopass-seed="${seedCode}">
   <title>${safeTitle} Vector Emblem</title>
-  <!-- SOLOPASS Vector Emblem | Seed: ${seedCode} -->${defs}${opticalGridMarkup}${guidesMarkup}${echoMarkup}${glitchMarkup}${minimalAccentMarkup}
+  <!-- SOLOPASS Vector Emblem | Seed: ${seedCode} -->${defs}${opticalGridMarkup}${guidesMarkup}${auraMarkup}${echoMarkup}${glitchMarkup}${minimalAccentMarkup}
   <g ${filterAttr} fill="none" stroke="${strokePaint}" stroke-linecap="${s.lineCap}" stroke-linejoin="round">${emblemCore}
   </g>${coreHighlightMarkup}${flowMarkup}${wordmarkMarkup}${lowerThirdMarkup}
 </svg>`;

@@ -430,6 +430,181 @@ export function buildZipBlob(entries) {
     return new Blob([...localParts, ...centralParts, eocd], { type: 'application/zip' });
 }
 
+function concatUint8(arrays) {
+    let total = 0;
+    for (const a of arrays) total += a.length;
+    const out = new Uint8Array(total);
+    let offset = 0;
+    for (const a of arrays) {
+        out.set(a, offset);
+        offset += a.length;
+    }
+    return out;
+}
+
+function makePngChunk(typeStr, data) {
+    const chunk = new Uint8Array(12 + data.length);
+    const view = new DataView(chunk.buffer);
+    view.setUint32(0, data.length, false);
+    for (let i = 0; i < 4; i++) chunk[4 + i] = typeStr.charCodeAt(i);
+    chunk.set(data, 8);
+    view.setUint32(8 + data.length, crc32(chunk.subarray(4, 8 + data.length)), false);
+    return chunk;
+}
+
+function parsePngChunks(pngBytes) {
+    const view = new DataView(pngBytes.buffer, pngBytes.byteOffset, pngBytes.byteLength);
+    let offset = 8;
+    const chunks = [];
+    while (offset + 8 <= pngBytes.length) {
+        const len = view.getUint32(offset, false);
+        const type = String.fromCharCode(
+            pngBytes[offset + 4], pngBytes[offset + 5], pngBytes[offset + 6], pngBytes[offset + 7]
+        );
+        const data = pngBytes.subarray(offset + 8, offset + 8 + len);
+        chunks.push({ type, data });
+        if (type === 'IEND') break;
+        offset += 12 + len;
+    }
+    return chunks;
+}
+
+/**
+ * Pure-JS zero-dependency APNG encoder with full 8-bit alpha support.
+ * Takes an array of encoded PNG frame buffers (Uint8Array) of equal dimensions.
+ */
+export function encodeApng(pngFrames, fps = 24, numPlays = 0) {
+    if (!pngFrames || pngFrames.length === 0) {
+        throw new Error('encodeApng requires at least one PNG frame');
+    }
+    const sig = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+    const firstChunks = parsePngChunks(pngFrames[0]);
+    const ihdr = firstChunks.find(c => c.type === 'IHDR');
+    if (!ihdr) throw new Error('Invalid PNG frame: missing IHDR');
+    const ihdrView = new DataView(ihdr.data.buffer, ihdr.data.byteOffset, ihdr.data.byteLength);
+    const width = ihdrView.getUint32(0, false);
+    const height = ihdrView.getUint32(4, false);
+
+    const out = [sig, makePngChunk('IHDR', ihdr.data)];
+
+    const actlData = new Uint8Array(8);
+    const actlView = new DataView(actlData.buffer);
+    actlView.setUint32(0, pngFrames.length, false);
+    actlView.setUint32(4, numPlays, false);
+    out.push(makePngChunk('acTL', actlData));
+
+    const delayDen = Math.max(1, Math.round(fps));
+    const delayNum = 1;
+    let seq = 0;
+
+    const pushFcTL = () => {
+        const d = new Uint8Array(26);
+        const v = new DataView(d.buffer);
+        v.setUint32(0, seq++, false);
+        v.setUint32(4, width, false);
+        v.setUint32(8, height, false);
+        v.setUint32(12, 0, false); // x_offset
+        v.setUint32(16, 0, false); // y_offset
+        v.setUint16(20, delayNum, false);
+        v.setUint16(22, delayDen, false);
+        d[24] = 1; // dispose_op: background
+        d[25] = 0; // blend_op: source
+        out.push(makePngChunk('fcTL', d));
+    };
+
+    for (let f = 0; f < pngFrames.length; f++) {
+        const chunks = f === 0 ? firstChunks : parsePngChunks(pngFrames[f]);
+        const idatData = concatUint8(chunks.filter(c => c.type === 'IDAT').map(c => c.data));
+        pushFcTL();
+        if (f === 0) {
+            out.push(makePngChunk('IDAT', idatData));
+        } else {
+            const fdat = new Uint8Array(4 + idatData.length);
+            new DataView(fdat.buffer).setUint32(0, seq++, false);
+            fdat.set(idatData, 4);
+            out.push(makePngChunk('fdAT', fdat));
+        }
+    }
+
+    out.push(makePngChunk('IEND', new Uint8Array(0)));
+    return concatUint8(out);
+}
+
+/**
+ * Pure CSS @keyframes animated SVG (zero <script>), safe for <img> and GitHub READMEs.
+ */
+export function generateCssAnimatedSvg(s = state, { durationSec = 3.0 } = {}) {
+    const dur = Math.max(0.8, Number(durationSec) || 3.0).toFixed(2);
+    const baseSvg = generateSVGString(s, { forExport: true, includeGuides: false });
+    const styleBlock = `
+  <style>
+    @keyframes sp-glow {
+      0%, 100% { opacity: 0.92; transform: scale(1); }
+      50% { opacity: 1; transform: scale(1.03); }
+    }
+    @keyframes sp-spin {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+    .sp-anim-root { transform-origin: center; transform-box: fill-box; animation: sp-glow ${dur}s ease-in-out infinite; }
+    .sp-anim-spin { transform-origin: center; transform-box: fill-box; animation: sp-spin ${(Number(dur) * 2).toFixed(2)}s linear infinite; }
+  </style>`;
+    let out = baseSvg.replace('</defs>', `</defs>${styleBlock}`);
+    out = out.replace('<g filter="url(#neonGlow)"', '<g class="sp-anim-root" filter="url(#neonGlow)"');
+    out = out.replace('<g  fill="none"', '<g class="sp-anim-root" fill="none"');
+    if ((s.ringGapDeg || 0) > 0) {
+        if ((s.coreShape || 'circle') === 'circle') {
+            out = out.replace('<!-- Center Ring -->\n    <circle ', '<!-- Center Ring -->\n    <circle class="sp-anim-spin" ');
+        } else {
+            out = out.replace('<!-- Center Ring -->\n    <polygon ', '<!-- Center Ring -->\n    <polygon class="sp-anim-spin" ');
+        }
+    }
+    return out;
+}
+
+export function generateWebComponentCode(s = state) {
+    const svg = generateSVGString(s, { forExport: true, includeGuides: false })
+        .replace(/`/g, '\\`')
+        .replace(/\$/g, '\\$');
+    return `class SolopassLogo extends HTMLElement {
+  connectedCallback() {
+    if (!this.shadowRoot) this.attachShadow({ mode: 'open' });
+    this.shadowRoot.innerHTML = \`<style>:host{display:inline-block;width:100%;max-width:420px}svg{width:100%;height:auto;display:block}</style>${svg}\`;
+  }
+}
+if (!customElements.get('solopass-logo')) {
+  customElements.define('solopass-logo', SolopassLogo);
+}
+// Usage: <solopass-logo></solopass-logo>`;
+}
+
+export function generateReactComponentCode(s = state) {
+    const svg = generateSVGString(s, { forExport: true, includeGuides: false })
+        .replace(/class=/g, 'className=')
+        .replace(/stroke-width=/g, 'strokeWidth=')
+        .replace(/stroke-linecap=/g, 'strokeLinecap=')
+        .replace(/stroke-linejoin=/g, 'strokeLinejoin=')
+        .replace(/stroke-opacity=/g, 'strokeOpacity=')
+        .replace(/stroke-dasharray=/g, 'strokeDasharray=')
+        .replace(/stroke-dashoffset=/g, 'strokeDashoffset=')
+        .replace(/fill-opacity=/g, 'fillOpacity=')
+        .replace(/stop-color=/g, 'stopColor=')
+        .replace(/stop-opacity=/g, 'stopOpacity=')
+        .replace(/text-anchor=/g, 'textAnchor=')
+        .replace(/font-family=/g, 'fontFamily=')
+        .replace(/font-weight=/g, 'fontWeight=')
+        .replace(/font-size=/g, 'fontSize=')
+        .replace(/letter-spacing=/g, 'letterSpacing=')
+        .replace(/<!--([\s\S]*?)-->/g, '{/*$1*/}');
+    return `export function SolopassLogo({ className = '' }: { className?: string }) {
+  return (
+    <div className={className}>
+      ${svg.split('\n').join('\n      ')}
+    </div>
+  );
+}`;
+}
+
 export function initExporters({
     pushHistory,
     getMotionTimeline,
@@ -1389,6 +1564,13 @@ export function initExporters({
                 onProgress: (pct) => { btn.textContent = `Packing GIF ${pct}%`; }
             });
             const spmotionBytes = encoder.encode(JSON.stringify(timeline, null, 2));
+            const cssSvg = generateCssAnimatedSvg(state, { durationSec: timeline.durationSec || 3.0 });
+            const faviconSvg = generateSVGString({ ...state, showText: false, showLowerThird: false, ringGapDeg: 0, ringRotate: 0 }, { forExport: true, includeGuides: false });
+            const darkSvg = generateSVGString({ ...state, ringGapDeg: 0, ringRotate: 0, bgColor: '#0d0d16' }, { forExport: true, includeGuides: false });
+            const lightSvg = generateSVGString({ ...state, ringGapDeg: 0, ringRotate: 0, strokeColor: '#1e1b4b', secondaryColor: '#4f46e5', glowBlur: 0, bgColor: '#ffffff' }, { forExport: true, includeGuides: false });
+            const appleIconBytes = await renderSvgToPngUint8(iconSvg, 180, 180, iconBg, false);
+            const ogBytes = await renderSvgToPngUint8(exportSvg, 1280, 640, iconBg, true);
+
             const seedCode = encodeStateToCode(state);
             const readme = [
                 'SOLOPASS Brand Pack',
@@ -1400,16 +1582,27 @@ export function initExporters({
                 '',
                 'Files included:',
                 '- solopass-vector.svg (Scalable vector with embedded seed)',
+                '- solopass-css-animated.svg (No-JS CSS @keyframes animated SVG for <img>/README)',
+                '- favicon.svg (Static-safe icon SVG)',
+                '- logo-dark.svg / logo-light.svg (Static-safe dark & light variants)',
                 '- solopass-1800px.png (High-res transparent PNG + SP2 tEXt chunk)',
                 '- solopass-icon-512.png (512x512 app icon)',
+                '- apple-touch-icon-180.png (180x180 iOS touch icon)',
+                '- og-banner-1280x640.png (1280x640 GitHub / OpenGraph social banner)',
                 '- solopass-animation.gif (Adaptive-palette animated loop)',
                 '- solopass-timeline.spmotion (Re-editable timeline project)'
             ].filter(Boolean).join('\n');
 
             const zipBlob = buildZipBlob([
                 { name: 'solopass-vector.svg', data: encoder.encode(svgCode) },
+                { name: 'solopass-css-animated.svg', data: encoder.encode(cssSvg) },
+                { name: 'favicon.svg', data: encoder.encode(faviconSvg) },
+                { name: 'logo-dark.svg', data: encoder.encode(darkSvg) },
+                { name: 'logo-light.svg', data: encoder.encode(lightSvg) },
                 { name: 'solopass-1800px.png', data: pngBytes },
                 { name: 'solopass-icon-512.png', data: iconBytes },
+                { name: 'apple-touch-icon-180.png', data: appleIconBytes },
+                { name: 'og-banner-1280x640.png', data: ogBytes },
                 { name: 'solopass-animation.gif', data: gifBytes },
                 { name: 'solopass-timeline.spmotion', data: spmotionBytes },
                 { name: 'README.txt', data: encoder.encode(readme) }
@@ -1425,6 +1618,69 @@ export function initExporters({
             btn.innerHTML = origHtml;
             resumePlayback();
         }
+    });
+
+    document.getElementById('exportApngBtn')?.addEventListener('click', async () => {
+        const btn = document.getElementById('exportApngBtn');
+        const canvas = document.getElementById('exportCanvas');
+        if (!canvas) return;
+        const origHtml = btn ? btn.innerHTML : '';
+        if (btn) { btn.disabled = true; btn.textContent = 'APNG 0%'; }
+        showToast('Rendering 8-bit Alpha Animated .PNG...');
+        const resumePlayback = pausePlaybackForExport();
+        const timeline = getMotionTimeline();
+        const { bugPos } = resolveOverlaySettings();
+        canvas.width = bugPos !== 'centered' ? 640 : 600;
+        canvas.height = bugPos !== 'centered' ? 360 : getScaledHeight(600, state);
+        const ctx = canvas.getContext('2d', { alpha: true });
+        const fps = 18;
+        const totalFrames = Math.max(8, Math.min(60, Math.round(timeline.durationSec * fps)));
+        const pngFrames = [];
+        try {
+            for (let f = 0; f < totalFrames; f++) {
+                if (btn) btn.textContent = `APNG ${Math.round(((f + 1) / totalFrames) * 100)}%`;
+                const rawProg = f / totalFrames;
+                const prog = timeline.playMode === 'pingpong'
+                    ? (rawProg <= 0.5 ? rawProg * 2 : (1 - rawProg) * 2)
+                    : rawProg;
+                await renderTimelineFrameToCanvas(canvas, ctx, prog, 'transparent', bugPos, timeline);
+                const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+                if (!blob) throw new Error(`APNG frame ${f} failed`);
+                pngFrames.push(new Uint8Array(await blob.arrayBuffer()));
+            }
+            const apngBytes = encodeApng(pngFrames, fps, 0);
+            triggerDownload(new Blob([apngBytes], { type: 'image/apng' }), 'solopass-animated.png');
+            showToast(`Exported APNG (${totalFrames} frames, ${(apngBytes.length / 1024).toFixed(0)} KB)`);
+        } catch (err) {
+            console.error('[SOLOPASS] APNG export failed:', err);
+            showToast('APNG export failed — check console', 'error');
+        } finally {
+            applyInterpolatedTimeline(0);
+            if (btn) { btn.disabled = false; btn.innerHTML = origHtml; }
+            resumePlayback();
+        }
+    });
+
+    document.getElementById('exportCssSvgBtn')?.addEventListener('click', () => {
+        const tl = getMotionTimeline();
+        const cssSvg = generateCssAnimatedSvg(state, { durationSec: tl.durationSec || 3.0 });
+        triggerDownload(new Blob([cssSvg], { type: 'image/svg+xml;charset=utf-8' }), 'solopass-css-animated.svg');
+        showToast('Exported CSS-Only Animated .SVG (README/<img> safe)!');
+    });
+
+    document.getElementById('copyReactBtn')?.addEventListener('click', () => {
+        copyTextToClipboard(generateReactComponentCode(state), 'Copied React TSX component!');
+    });
+
+    document.getElementById('copyWebCompBtn')?.addEventListener('click', () => {
+        copyTextToClipboard(generateWebComponentCode(state), 'Copied <solopass-logo> Web Component!');
+    });
+
+    document.getElementById('copyObsUrlBtn')?.addEventListener('click', () => {
+        const seed = encodeStateToCode(state);
+        const baseUrl = window.location.href.split('?')[0].split('#')[0];
+        const url = `${baseUrl}?seed=${encodeURIComponent(seed)}&idle=flow&bg=transparent&kiosk=1`;
+        copyTextToClipboard(url, 'Copied OBS Kiosk Browser Source URL!');
     });
 
     window.addEventListener('solopass:modechange', (e) => {

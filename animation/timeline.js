@@ -150,7 +150,7 @@ export function applyInterpolatedTimeline(progress, { skipDomRender = false } = 
     }
     const scaled = clamped * (kfs.length - 1);
     const idx = Math.min(kfs.length - 2, Math.floor(scaled));
-    const curveName = motionTimeline.easing || kfs[idx].easing || 'easeInOutCubic';
+    const curveName = kfs[idx].easing || motionTimeline.easing || 'easeInOutCubic';
     const localT = applyEasingCurve(scaled - idx, curveName);
     const a = kfs[idx].state;
     const b = kfs[idx + 1].state;
@@ -164,7 +164,7 @@ export function applyInterpolatedTimeline(progress, { skipDomRender = false } = 
         const lagClamped = Math.max(0, Math.min(1, clamped - (state.wingLag / 100) * 0.22));
         const lagScaled = lagClamped * (kfs.length - 1);
         const lIdx = Math.min(kfs.length - 2, Math.floor(lagScaled));
-        const lT = applyEasingCurve(lagScaled - lIdx, motionTimeline.easing || kfs[lIdx].easing || 'easeInOutCubic');
+        const lT = applyEasingCurve(lagScaled - lIdx, kfs[lIdx].easing || motionTimeline.easing || 'easeInOutCubic');
         const la = kfs[lIdx].state;
         const lb = kfs[lIdx + 1].state;
         for (const lagKey of ['botWingLen', 'wingCurve', 'wingAngle']) {
@@ -831,6 +831,27 @@ export function initTimeline() {
                 { label: 'Energy Peak', easing, state: makeState({ glowBlur: Math.min(30, base.glowBlur + 12), energyFlow: 85, wingCurve: base.wingCurve + 8, topWingLen: Math.min(200, base.topWingLen + 14) }) },
                 { label: 'Hold', easing: 'linear', state: makeState({}) },
                 { label: 'Rest', easing, state: makeState({}) }
+            ];
+        } else if (presetName === 'assembleCenter') {
+            title = 'Assemble from Center';
+            durationSec = 2.8;
+            easing = 'easeOutBack';
+            playMode = 'once';
+            frames = [
+                { label: 'Core Seed', easing: 'easeInOutExpo', state: makeState({ circleRadius: Math.max(18, base.circleRadius * 0.45), wingGap: 0, topWingLen: 15, botWingLen: 10, orbitals: 0, coreAura: 0, glowBlur: 2, glowOpacity: 0.25 }) },
+                { label: 'Snap Out', easing: 'easeOutBack', state: makeState({ circleRadius: base.circleRadius, wingGap: Math.max(10, base.wingGap * 0.6), topWingLen: base.topWingLen * 0.72, botWingLen: base.botWingLen * 0.72, glowBlur: Math.min(28, base.glowBlur + 8), glowOpacity: 1 }) },
+                { label: 'Lock Final', easing: 'easeInOutCubic', state: makeState({}) }
+            ];
+        } else if (presetName === 'glitchBoot') {
+            title = 'Glitch Boot Intro';
+            durationSec = 2.2;
+            easing = 'easeInOutExpo';
+            playMode = 'once';
+            frames = [
+                { label: 'Blackout', easing: 'linear', state: makeState({ visualStyle: 'glitch', useGradient: true, glowOpacity: 0.15, wingBalance: -30, wingAngle: -12, topWingLen: 40, botWingLen: 25 }) },
+                { label: 'Sync Spike', easing: 'easeOutBack', state: makeState({ visualStyle: 'glitch', useGradient: true, glowOpacity: 0.95, wingBalance: 22, wingAngle: 9, topWingLen: base.topWingLen + 18, energyFlow: 95 }) },
+                { label: 'Stabilize', easing: 'easeInOutCubic', state: makeState({ visualStyle: 'glitch', useGradient: true, wingBalance: -8, wingAngle: -3, energyFlow: 40 }) },
+                { label: 'Online', easing: 'easeInOutCubic', state: makeState({}) }
             ];
         }
 

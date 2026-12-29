@@ -5,7 +5,7 @@ import { lockedGroups, lockedSliders, applyLocksToState } from '../core/locks.js
 import { generateSVGString, getSvgDimensions } from '../core/geometry.js';
 import { applyEasingCurve } from '../animation/timeline.js';
 import { buildStealthMessageTimeline, buildBeaconMessageTimeline } from '../core/message-motion.js';
-import { buildZipBlob, encodeGif89a } from '../export/exporters.js';
+import { buildZipBlob, encodeGif89a, encodeApng, generateCssAnimatedSvg, generateWebComponentCode, generateReactComponentCode } from '../export/exporters.js';
 
 function assert(cond, msg) {
     if (!cond) throw new Error(msg || 'Assertion failed');
@@ -284,6 +284,90 @@ export function runAllTests() {
         const header = String.fromCharCode(...gif.subarray(0, 6));
         assertEqual(header, 'GIF89a', 'GIF89a magic header');
         assertEqual(gif[gif.length - 1], 0x3b, 'GIF trailer byte 0x3b');
+    });
+
+    test('New geometry features (coreShape, orbitals, coreAura, wingTipStyle, handles) render and round-trip via seed', () => {
+        const custom = {
+            ...DEFAULTS,
+            coreShape: 'hexagon',
+            orbitals: 6,
+            coreAura: 60,
+            wingTipStyle: 'taper'
+        };
+        const seed = encodeStateToCode(custom);
+        const decoded = decodeSeedDetailed(seed);
+        assert(decoded.ok, 'Seed decode ok');
+        assertEqual(decoded.state.coreShape, 'hexagon', 'coreShape round-trip');
+        assertEqual(decoded.state.orbitals, 6, 'orbitals round-trip');
+        assertEqual(decoded.state.coreAura, 60, 'coreAura round-trip');
+        assertEqual(decoded.state.wingTipStyle, 'taper', 'wingTipStyle round-trip');
+
+        const svg = generateSVGString(custom, { includeGuides: true });
+        assert(svg.includes('<polygon points='), 'Hexagon uses polygon');
+        assert(svg.includes('coreAuraGrad'), 'Core aura gradient rendered');
+        assert(svg.includes('Orbital Energy Nodes'), 'Orbitals rendered');
+        assert(svg.includes('data-handle="wingCurve"'), 'wingCurve handle rendered');
+        assert(svg.includes('data-handle="wingAngle"'), 'wingAngle handle rendered');
+        assert(svg.includes('data-handle="ringRotate"'), 'ringRotate handle rendered');
+
+        for (const shape of ['circle', 'hexagon', 'octagon', 'diamond']) {
+            for (const tip of ['none', 'taper', 'chevron', 'dots']) {
+                const out = generateSVGString({ ...DEFAULTS, coreShape: shape, wingTipStyle: tip });
+                assert(out.startsWith('<svg ') && out.includes('</svg>'), `${shape}/${tip} valid SVG`);
+            }
+        }
+        assertEqual(PRESETS.reference.coreShape, 'circle', 'reference preset resets coreShape');
+        assertEqual(PRESETS.reference.orbitals, 0, 'reference preset resets orbitals');
+        assertEqual(PRESETS.reference.coreAura, 0, 'reference preset resets coreAura');
+        assertEqual(PRESETS.reference.wingTipStyle, 'none', 'reference preset resets wingTipStyle');
+    });
+
+    test('encodeApng, generateCssAnimatedSvg, and component exporters produce valid outputs', () => {
+        // Minimal valid 1x1 PNG chunk builder for testing encodeApng
+        const makeTestPng = () => {
+            const sig = [137, 80, 78, 71, 13, 10, 26, 10];
+            const chunk = (type, data) => {
+                const out = [];
+                const len = data.length;
+                out.push((len >>> 24) & 255, (len >>> 16) & 255, (len >>> 8) & 255, len & 255);
+                for (let i = 0; i < 4; i++) out.push(type.charCodeAt(i));
+                out.push(...data, 0, 0, 0, 0);
+                return out;
+            };
+            const ihdr = [0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0];
+            const idat = [120, 156, 99, 96, 0, 0, 0, 2, 0, 1];
+            return new Uint8Array([...sig, ...chunk('IHDR', ihdr), ...chunk('IDAT', idat), ...chunk('IEND', [])]);
+        };
+        const apng = encodeApng([makeTestPng(), makeTestPng()], 12, 0);
+        assertEqual(apng[0], 137, 'PNG signature byte 0');
+        const apngStr = String.fromCharCode(...apng);
+        assert(apngStr.includes('acTL'), 'APNG contains acTL');
+        assert(apngStr.includes('fcTL'), 'APNG contains fcTL');
+        assert(apngStr.includes('IDAT'), 'APNG contains IDAT');
+        assert(apngStr.includes('fdAT'), 'APNG contains fdAT');
+        assert(apngStr.includes('IEND'), 'APNG contains IEND');
+
+        const cssSvg = generateCssAnimatedSvg({ ...DEFAULTS, glowBlur: 10 }, { durationSec: 2.5 });
+        assert(cssSvg.includes('@keyframes sp-glow'), 'CSS SVG contains keyframes');
+        assert(cssSvg.includes('class="sp-anim-root"'), 'CSS SVG applies sp-anim-root class');
+        assert(!cssSvg.includes('<script'), 'CSS SVG contains no script tag');
+
+        const cssSvgHex = generateCssAnimatedSvg({ ...DEFAULTS, coreShape: 'hexagon', ringGapDeg: 40, glowBlur: 0 }, { durationSec: 2.5 });
+        assert(cssSvgHex.includes('class="sp-anim-root"'), 'CSS SVG applies sp-anim-root when glowBlur is 0');
+        assert(cssSvgHex.includes('<polygon class="sp-anim-spin"'), 'CSS SVG applies sp-anim-spin to non-circle core shapes');
+
+        const wc = generateWebComponentCode(DEFAULTS);
+        assert(wc.includes('customElements.define'), 'Web component registers element');
+
+        const rc = generateReactComponentCode(DEFAULTS);
+        assert(rc.includes('export function SolopassLogo'), 'React component exported');
+    });
+
+    test('All built-in presets use closed center rings (no open circles)', () => {
+        for (const [name, preset] of Object.entries(PRESETS)) {
+            assertEqual(preset.ringGapDeg || 0, 0, `${name} preset has ringGapDeg === 0`);
+            assertEqual(preset.ringRotate || 0, 0, `${name} preset has ringRotate === 0`);
+        }
     });
 
     return results;

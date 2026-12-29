@@ -81,7 +81,7 @@ Then open [http://127.0.0.1:8765/](http://127.0.0.1:8765/) in your browser. It a
 
 ## Design Preferences & Rules
 
-- **Center ring gaps (`ringGapDeg`)**: Keep `ringGapDeg: 0` (closed circle) for **static** logos and emblems. Only open a gap in the center ring (`ringGapDeg > 0`) for **animated** logos where the ring is actively spinning (`ringRotate` keyframed/animated).
+- **Center ring gaps (`ringGapDeg`)**: Keep `ringGapDeg: 0, ringRotate: 0` (closed circle). All built-in presets and AI-generated outputs enforce closed center rings — the AI must never create open circles.
 
 ## AI Automation (Live & Headless)
 

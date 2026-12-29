@@ -38,6 +38,12 @@ export const els = {
     ringRotateVal: $('ringRotateVal'),
     innerRingRadius: $('innerRingRadius'),
     innerRingVal: $('innerRingVal'),
+    coreShapeSelect: $('coreShapeSelect'),
+    orbitals: $('orbitals'),
+    orbitalsVal: $('orbitalsVal'),
+    coreAura: $('coreAura'),
+    coreAuraVal: $('coreAuraVal'),
+    wingTipSelect: $('wingTipSelect'),
     wingStrokeWidth: $('wingStrokeWidth'),
     wingStrokeVal: $('wingStrokeVal'),
     wingGap: $('wingGap'),
@@ -47,7 +53,7 @@ export const els = {
     botWingLen: $('botWingLen'),
     botLenVal: $('botLenVal'),
     wingSpacing: $('wingSpacing'),
-    spacingVal: $('spacingVal'),
+    spacingVal: $('wingSpacingVal'),
     wingOffsetY: $('wingOffsetY'),
     wingOffsetYVal: $('wingOffsetYVal'),
     botInnerInset: $('botInnerInset'),
@@ -128,6 +134,12 @@ export function render() {
     setText(els.ringGapDegVal, `${state.ringGapDeg}°`);
     setText(els.ringRotateVal, `${state.ringRotate}°`);
     setText(els.innerRingVal, `${state.innerRingRadius || 0}px`);
+    setText(els.orbitalsVal, `${Math.round(state.orbitals || 0)}`);
+    setText(els.coreAuraVal, `${Math.round(state.coreAura || 0)}%`);
+    const staticGuardBanner = $('staticRingGapWarning');
+    if (staticGuardBanner) {
+        staticGuardBanner.classList.toggle('hidden', (state.ringGapDeg || 0) <= 0);
+    }
     setText(els.wingStrokeVal, `${state.wingStrokeWidth}px`);
     setText(els.gapVal, `${state.wingGap}px`);
     setText(els.topLenVal, `${state.topWingLen}px`);
@@ -187,6 +199,9 @@ export function render() {
             els.previewWrapper.style.backgroundColor = state.bgColor;
         }
     }
+    if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('solopass:hud'));
+    }
 }
 
 let renderRafPending = false;
@@ -219,6 +234,10 @@ export function syncInputsFromState() {
     setVal(els.ringGapDeg, state.ringGapDeg);
     setVal(els.ringRotate, state.ringRotate);
     setVal(els.innerRingRadius, state.innerRingRadius || 0);
+    setVal(els.coreShapeSelect, state.coreShape || 'circle');
+    setVal(els.orbitals, state.orbitals || 0);
+    setVal(els.coreAura, state.coreAura || 0);
+    setVal(els.wingTipSelect, state.wingTipStyle || 'none');
     setVal(els.wingStrokeWidth, state.wingStrokeWidth);
     setVal(els.wingGap, state.wingGap);
     setVal(els.topWingLen, state.topWingLen);
@@ -309,4 +328,7 @@ export function updateLockUI() {
     });
     updateSliderLockUI();
     updateAllLocksBtnUI();
+    if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('solopass:hud'));
+    }
 }

@@ -2,6 +2,7 @@
  * Main entry point for SOLOPASS Vector Studio.
  */
 import { state } from './core/state.js';
+import { decodeSeedDetailed } from './core/seed.js';
 import { generateSVGString, getSvgDimensions } from './core/geometry.js';
 import { render, syncInputsFromState, showToast, setTimelinePlayingGetter } from './ui/render.js';
 import { initTimeline } from './animation/timeline.js';
@@ -10,27 +11,90 @@ import { initExporters, copyTextToClipboard } from './export/exporters.js';
 import { initCopilot } from './ai/copilot.js';
 
 function initOpticalSyncAndExtras({ pushHistory }) {
-    // Mic Audio-Reactive Mode
+    // 3-Band Audio-Reactive Mode (Mic + Dropped MP3/WAV)
     const micBtn = document.getElementById('micReactiveBtn');
     let micStream = null;
     let micCtx = null;
     let micRaf = null;
     let isMicActive = false;
+    let micBaseState = null;
+    let reactiveAudioEl = null;
+    let reactiveAudioUrl = null;
 
     const stopMic = () => {
         isMicActive = false;
         if (micRaf) cancelAnimationFrame(micRaf);
+        micRaf = null;
+        if (reactiveAudioEl) {
+            try { reactiveAudioEl.pause(); } catch {}
+            reactiveAudioEl.src = '';
+            reactiveAudioEl = null;
+        }
+        if (reactiveAudioUrl) {
+            URL.revokeObjectURL(reactiveAudioUrl);
+            reactiveAudioUrl = null;
+        }
         if (micStream) micStream.getTracks().forEach(t => t.stop());
         if (micCtx) micCtx.close().catch(() => {});
         micStream = null;
         micCtx = null;
+        if (micBaseState) {
+            Object.assign(state, micBaseState);
+            micBaseState = null;
+            syncInputsFromState();
+            render();
+        }
         micBtn?.classList.remove('bg-emerald-500/25', 'border-emerald-400/50', 'text-emerald-200');
+    };
+
+    const startBandReactiveLoop = (analyser) => {
+        analyser.fftSize = 256;
+        const data = new Uint8Array(analyser.frequencyBinCount);
+        const avgRange = (from, to) => {
+            let sum = 0;
+            const end = Math.min(data.length, to);
+            for (let i = from; i < end; i++) sum += data[i];
+            return Math.max(0, end - from) ? sum / (end - from) : 0;
+        };
+        micBaseState = {
+            circleRadius: state.circleRadius,
+            glowBlur: state.glowBlur,
+            topWingLen: state.topWingLen,
+            wingCurve: state.wingCurve,
+            energyFlow: state.energyFlow || 0,
+            ringRotate: state.ringRotate || 0
+        };
+        const base = micBaseState;
+        isMicActive = true;
+        micBtn?.classList.add('bg-emerald-500/25', 'border-emerald-400/50', 'text-emerald-200');
+        let spinAccum = base.ringRotate;
+        const tick = () => {
+            if (!isMicActive) return;
+            analyser.getByteFrequencyData(data);
+            const bass = Math.min(1, avgRange(0, 6) / 170);
+            const mids = Math.min(1, avgRange(6, 28) / 140);
+            const highs = Math.min(1, avgRange(28, 72) / 110);
+            state.circleRadius = Math.min(72, Math.round(base.circleRadius + bass * 12));
+            state.glowBlur = Math.min(30, Math.round(base.glowBlur + bass * 18));
+            state.topWingLen = Math.min(190, Math.round(base.topWingLen + mids * 26));
+            state.wingCurve = Math.max(-28, Math.min(28, Math.round(base.wingCurve + mids * 14)));
+            state.energyFlow = Math.min(100, Math.round(base.energyFlow + highs * 75));
+            if ((state.ringGapDeg || 0) > 0 || (state.orbitals || 0) > 0) {
+                spinAccum = (spinAccum + highs * 3.5);
+                if (spinAccum > 180) spinAccum -= 360;
+                state.ringRotate = Math.round(spinAccum);
+            }
+            state._flowPhase = Number((((state._flowPhase || 0) - highs * 10)).toFixed(1));
+            render();
+            micRaf = requestAnimationFrame(tick);
+        };
+        micRaf = requestAnimationFrame(tick);
     };
 
     micBtn?.addEventListener('click', async () => {
         if (isMicActive) {
             stopMic();
-            showToast('Audio-Reactive Mic stopped');
+            showToast('Audio-Reactive Mode stopped');
             return;
         }
         try {
@@ -41,29 +105,42 @@ function initOpticalSyncAndExtras({ pushHistory }) {
             micCtx = new (window.AudioContext || window.webkitAudioContext)();
             const src = micCtx.createMediaStreamSource(micStream);
             const analyser = micCtx.createAnalyser();
-            analyser.fftSize = 128;
             src.connect(analyser);
-            const data = new Uint8Array(analyser.frequencyBinCount);
-            isMicActive = true;
-            micBtn.classList.add('bg-emerald-500/25', 'border-emerald-400/50', 'text-emerald-200');
-            showToast('Audio-Reactive Mode active 🎵');
-
-            const baseRadius = state.circleRadius;
-            const baseGlow = state.glowBlur;
-            const tick = () => {
-                if (!isMicActive) return;
-                analyser.getByteFrequencyData(data);
-                const avg = data.reduce((a, b) => a + b, 0) / data.length;
-                const norm = Math.min(1, avg / 90);
-                state.glowBlur = Math.round(baseGlow + norm * 16);
-                state.circleRadius = Math.round(baseRadius + norm * 10);
-                render();
-                micRaf = requestAnimationFrame(tick);
-            };
-            micRaf = requestAnimationFrame(tick);
+            startBandReactiveLoop(analyser);
+            showToast('3-Band Audio-Reactive Mic active 🎵 (drop MP3/WAV on stage too!)');
         } catch (err) {
             console.error('[SOLOPASS] Mic access failed:', err);
             showToast(`Mic access denied or unavailable: ${err.message}`, 'error');
+        }
+    });
+
+    // Drop MP3/WAV/OGG file onto previewWrapper for 3-band reactive playback
+    const dropStage = document.getElementById('previewWrapper');
+    dropStage?.addEventListener('dragover', (e) => {
+        if (e.dataTransfer?.types?.includes('Files')) e.preventDefault();
+    });
+    dropStage?.addEventListener('drop', async (e) => {
+        const file = e.dataTransfer?.files?.[0];
+        if (!file || !/\.(mp3|wav|ogg|m4a|flac)$/i.test(file.name)) return;
+        e.preventDefault();
+        stopMic();
+        try {
+            const url = URL.createObjectURL(file);
+            reactiveAudioUrl = url;
+            reactiveAudioEl = new Audio(url);
+            reactiveAudioEl.crossOrigin = 'anonymous';
+            reactiveAudioEl.loop = true;
+            micCtx = new (window.AudioContext || window.webkitAudioContext)();
+            const src = micCtx.createMediaElementSource(reactiveAudioEl);
+            const analyser = micCtx.createAnalyser();
+            src.connect(analyser);
+            analyser.connect(micCtx.destination);
+            await reactiveAudioEl.play();
+            startBandReactiveLoop(analyser);
+            showToast(`Playing audio-reactive track: ${file.name} 🎵`);
+        } catch (err) {
+            console.error('[SOLOPASS] Audio file playback failed:', err);
+            showToast('Audio track failed to play', 'error');
         }
     });
 
@@ -71,7 +148,7 @@ function initOpticalSyncAndExtras({ pushHistory }) {
     let currentUserName = 'User';
     try { currentUserName = localStorage.getItem('solopass_username') || 'User'; } catch {}
     const userProfileBtn = document.getElementById('userProfileBtn');
-    const userProfileLabel = document.getElementById('userProfileLabel');
+    const userProfileLabel = document.getElementById('headerUserName');
     const userProfileModal = document.getElementById('userProfileModal');
     const closeProfileModalBtn = document.getElementById('closeProfileModalBtn');
     const profileNameInput = document.getElementById('profileNameInput');
@@ -424,7 +501,36 @@ initCopilot({
 });
 initOpticalSyncAndExtras({ pushHistory: controlsApi.pushHistory });
 
+// Parse OBS Browser Source / Kiosk URL params
+const urlParams = new URLSearchParams(window.location.search);
+const seedParam = urlParams.get('seed');
+if (seedParam) {
+    decodeSeedDetailed(seedParam, state);
+}
+const bgParam = urlParams.get('bg');
+if (bgParam) {
+    state.bgColor = bgParam === 'transparent' ? 'transparent' : (bgParam.startsWith('#') ? bgParam : `#${bgParam}`);
+}
+
 // Initial render
 syncInputsFromState();
 render();
 controlsApi.pushHistory();
+
+const idleParam = urlParams.get('idle');
+if (idleParam && ['breath', 'flow', 'orbit', 'shimmer', 'off'].includes(idleParam)) {
+    timelineApi.setIdleMode(idleParam);
+}
+if (urlParams.get('kiosk') === '1') {
+    document.querySelector('header')?.classList.add('hidden');
+    document.querySelector('aside')?.classList.add('hidden');
+    if (state.bgColor === 'transparent') {
+        document.body.style.background = 'transparent';
+        const pw = document.getElementById('previewWrapper');
+        if (pw) {
+            pw.style.background = 'transparent';
+            pw.style.borderColor = 'transparent';
+            pw.classList.remove('canvas-grid');
+        }
+    }
+}

@@ -175,6 +175,10 @@
                 <svg class="w-3.5 h-3.5 text-indigo-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6"></path></svg>
                 <span class="hidden xl:inline">Undo</span>
             </button>
+            <button id="redoBtn" disabled class="px-2.5 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-medium text-gray-300 transition flex items-center gap-1" title="Redo Change (Ctrl+Y / Ctrl+Shift+Z)">
+                <svg class="w-3.5 h-3.5 text-indigo-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 10H11a8 8 0 00-8 8v2m18-10l-6 6m6-6l-6-6"></path></svg>
+                <span class="hidden xl:inline">Redo</span>
+            </button>
             <button id="toggleGuidesBtn" class="px-2.5 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-medium text-gray-300 transition flex items-center gap-1.5" title="Toggle Alignment Crosshairs (G)">
                 <svg class="w-3.5 h-3.5 text-indigo-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4"></path></svg>
                 <span class="hidden xl:inline">Guides</span>
@@ -521,6 +525,8 @@
                             <button type="button" data-motion-preset="stingerPopIn" class="px-2 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/30 text-[10px] text-amber-200 transition" title="Compact pop-in, steady CTA hold, snap-out">🚀 Pop-In CTA</button>
                             <button type="button" data-motion-preset="stingerSlideOut" class="px-2 py-1 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/30 text-[10px] text-sky-200 transition" title="Tucked intro, clean hold, slide retract">↔️ Slide-Out</button>
                             <button type="button" data-motion-preset="stingerBugPulse" class="px-2 py-1 rounded-lg bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-400/30 text-[10px] text-indigo-200 transition" title="Energy pulse then clean corner-bug hold">✨ Bug Pulse</button>
+                            <button type="button" data-motion-preset="assembleCenter" class="px-2 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/30 text-[10px] text-emerald-200 transition" title="Assemble emblem outward from the center">🧬 Assemble</button>
+                            <button type="button" data-motion-preset="glitchBoot" class="px-2 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/30 text-[10px] text-rose-200 transition" title="Chromatic glitch boot intro sequence">⚡ Glitch Boot</button>
                         </div>
                     </div>
                 </div>
@@ -649,6 +655,14 @@
                     </div>
                 </div>
 
+                <div class="flex flex-wrap items-center gap-1.5">
+                    <span class="text-[10px] text-gray-500 mr-1">Harmony:</span>
+                    <button type="button" data-harmony="complementary" class="px-2 py-0.5 rounded-lg bg-white/5 hover:bg-indigo-500/20 border border-white/10 text-[10px] text-gray-300 transition">Comp</button>
+                    <button type="button" data-harmony="triadic" class="px-2 py-0.5 rounded-lg bg-white/5 hover:bg-indigo-500/20 border border-white/10 text-[10px] text-gray-300 transition">Triadic</button>
+                    <button type="button" data-harmony="analogous" class="px-2 py-0.5 rounded-lg bg-white/5 hover:bg-indigo-500/20 border border-white/10 text-[10px] text-gray-300 transition">Analog</button>
+                    <button type="button" data-harmony="cyberpunk" class="px-2 py-0.5 rounded-lg bg-fuchsia-500/15 hover:bg-fuchsia-500/25 border border-fuchsia-400/30 text-[10px] text-fuchsia-200 transition">Cyber</button>
+                </div>
+
                 <div class="grid grid-cols-2 gap-4">
                     <div>
                         <div class="flex justify-between text-xs text-gray-400 mb-1.5">
@@ -761,6 +775,38 @@
                         </div>
                         <input type="range" id="ringRotate" min="-180" max="180" step="5" value="0" class="w-full">
                     </div>
+                </div>
+
+                <div id="staticRingGapWarning" class="hidden flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-amber-500/15 border border-amber-400/35 text-[11px] text-amber-200">
+                    <span>Open ring gap set — only recommended when spinning.</span>
+                    <button id="closeRingStaticBtn" type="button" class="shrink-0 px-2 py-0.5 rounded-lg bg-amber-500/25 hover:bg-amber-500/40 border border-amber-400/40 text-[10px] font-semibold text-white transition">Close Ring</button>
+                </div>
+
+                <div class="grid grid-cols-2 gap-4 pt-1 border-t border-white/5">
+                    <div>
+                        <label for="coreShapeSelect" class="text-xs text-gray-400 block mb-1.5">Core Shape</label>
+                        <select id="coreShapeSelect" class="w-full bg-[#11111c] text-xs font-mono text-indigo-200 px-2.5 py-1.5 rounded-lg border border-white/15 focus:outline-none focus:border-indigo-400">
+                            <option value="circle">Circle</option>
+                            <option value="hexagon">Hexagon</option>
+                            <option value="octagon">Octagon</option>
+                            <option value="diamond">Diamond</option>
+                        </select>
+                    </div>
+                    <div>
+                        <div class="flex justify-between text-xs text-gray-400 mb-1.5">
+                            <span>Orbital Nodes</span>
+                            <span id="orbitalsVal" class="text-gray-200 font-mono">0</span>
+                        </div>
+                        <input type="range" id="orbitals" min="0" max="12" step="1" value="0" class="w-full">
+                    </div>
+                </div>
+
+                <div>
+                    <div class="flex justify-between text-xs text-gray-400 mb-1.5">
+                        <span>Radial Core Aura</span>
+                        <span id="coreAuraVal" class="text-gray-200 font-mono">0%</span>
+                    </div>
+                    <input type="range" id="coreAura" min="0" max="100" step="5" value="0" class="w-full">
                 </div>
             </div>
 
@@ -875,6 +921,16 @@
                         </div>
                         <input type="range" id="wingBalance" min="-35" max="35" step="1" value="0" class="w-full">
                     </div>
+                </div>
+
+                <div>
+                    <label for="wingTipSelect" class="text-xs text-gray-400 block mb-1.5">Wing Tip Style</label>
+                    <select id="wingTipSelect" class="w-full bg-[#11111c] text-xs font-mono text-indigo-200 px-2.5 py-1.5 rounded-lg border border-white/15 focus:outline-none focus:border-indigo-400">
+                        <option value="none">Standard Cap</option>
+                        <option value="taper">Sharp Taper</option>
+                        <option value="chevron">Chevron</option>
+                        <option value="dots">Terminal Dots</option>
+                    </select>
                 </div>
 
                 <div>
@@ -1074,7 +1130,10 @@
                         <div class="grid grid-cols-2 gap-2 pt-1">
                             <button id="copySvgBtn" type="button" class="px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs text-gray-200 transition">Copy SVG XML</button>
                             <button id="inspectSvgBtn" type="button" class="px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs text-sky-300 transition">Inspect SVG Code &lt;/&gt;</button>
+                            <button id="copyReactBtn" type="button" class="px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs text-indigo-200 transition">Copy React TSX</button>
+                            <button id="copyWebCompBtn" type="button" class="px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs text-emerald-200 transition">Copy Web Component</button>
                         </div>
+                        <button id="copyObsUrlBtn" type="button" class="w-full px-3 py-1.5 rounded-xl bg-violet-500/15 hover:bg-violet-500/25 border border-violet-400/35 text-xs font-medium text-violet-200 transition">Copy OBS Browser Source / Kiosk URL</button>
                     </div>
 
                     <!-- Video & Motion Card -->
@@ -1098,12 +1157,20 @@
                             </button>
                             <button id="exportAnimatedSvgBtn" type="button" class="px-3 py-2.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/35 text-xs font-semibold text-sky-200 transition text-left">
                                 <span class="block">✨ Animated .SVG</span>
-                                <span class="text-[10px] text-sky-300/80 font-mono">Self-Contained</span>
+                                <span class="text-[10px] text-sky-300/80 font-mono">Scripted Loop</span>
+                            </button>
+                            <button id="exportApngBtn" type="button" class="px-3 py-2.5 rounded-xl bg-fuchsia-500/15 hover:bg-fuchsia-500/25 border border-fuchsia-400/35 text-xs font-semibold text-fuchsia-200 transition text-left">
+                                <span class="block">🌈 Animated .APNG</span>
+                                <span class="text-[10px] text-fuchsia-300/80 font-mono">8-Bit Alpha Glow</span>
+                            </button>
+                            <button id="exportCssSvgBtn" type="button" class="px-3 py-2.5 rounded-xl bg-teal-500/15 hover:bg-teal-500/25 border border-teal-400/35 text-xs font-semibold text-teal-200 transition text-left">
+                                <span class="block">🧩 CSS-Only .SVG</span>
+                                <span class="text-[10px] text-teal-300/80 font-mono">README / &lt;img&gt; Safe</span>
                             </button>
                         </div>
                         <button id="exportBrandPackBtn" type="button" class="w-full px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600/85 to-emerald-600/75 hover:from-indigo-500 hover:to-emerald-500 border border-indigo-300/40 text-xs font-semibold text-white shadow-[0_0_16px_rgba(99,102,241,0.3)] transition flex items-center justify-between">
                             <span>📦 Export Full Brand Pack (.ZIP)</span>
-                            <span class="text-[10px] font-mono text-indigo-100 opacity-90">SVG + PNG + Icon + GIF + SPMOTION</span>
+                            <span class="text-[10px] font-mono text-indigo-100 opacity-90">SVGs + Fav + OG + GIF + SPMOTION</span>
                         </button>
                         <div class="grid grid-cols-2 gap-2 pt-1">
                             <button id="exportSpmotionBtn" type="button" class="px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-medium text-gray-300 transition text-center">

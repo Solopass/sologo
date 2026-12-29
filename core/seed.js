@@ -24,6 +24,8 @@ export function base64ToUtf8(b64) {
 }
 
 const VALID_VISUAL_STYLES = new Set(['classic', 'plasma', 'holographic', 'glitch', 'bloom', 'minimal', 'aggressive']);
+const VALID_CORE_SHAPES = new Set(['circle', 'hexagon', 'octagon', 'diamond']);
+const VALID_WING_TIPS = new Set(['none', 'taper', 'chevron', 'dots']);
 const isValidHex6 = (s) => typeof s === 'string' && /^[0-9A-Fa-f]{6}$/.test(s);
 const clampNum = (val, min, max, fallback) => {
     const n = parseFloat(val);
@@ -54,7 +56,9 @@ const NUMERIC_RANGES = {
     textOffsetY: [20, 140, 58],
     gradAngle: [-180, 180, 0],
     energyFlow: [0, 100, 0],
-    wingLag: [0, 100, 0]
+    wingLag: [0, 100, 0],
+    orbitals: [0, 12, 0],
+    coreAura: [0, 100, 0]
 };
 const HEX_COLORS = new Set(['strokeColor', 'secondaryColor', 'bgColor']);
 
@@ -79,6 +83,10 @@ export function sanitizeStatePatch(patch) {
             }
         } else if (key === 'visualStyle') {
             if (VALID_VISUAL_STYLES.has(val)) out[key] = val;
+        } else if (key === 'coreShape') {
+            if (VALID_CORE_SHAPES.has(val)) out[key] = val;
+        } else if (key === 'wingTipStyle') {
+            if (VALID_WING_TIPS.has(val)) out[key] = val;
         } else if (key === 'lineCap') {
             if (val === 'round' || val === 'butt') out[key] = val;
         } else {
@@ -122,7 +130,11 @@ export function encodeStateToCode(s) {
         s.textOffsetY || 58,
         s.gradAngle || 0,
         s.visualStyle || 'classic',
-        s.energyFlow || 0
+        s.energyFlow || 0,
+        s.coreShape || 'circle',
+        s.orbitals || 0,
+        s.coreAura || 0,
+        s.wingTipStyle || 'none'
     ].join('|');
     return `SP2-${btoa(payload).replace(/=+$/, '')}`;
 }
@@ -203,6 +215,10 @@ export function decodeSeedDetailed(codeStr, targetState = null) {
             patch.gradAngle = p.length >= 30 ? clampNum(p[29], -180, 180, 0) : 0;
             patch.visualStyle = p.length >= 31 && VALID_VISUAL_STYLES.has(p[30]) ? p[30] : 'classic';
             patch.energyFlow = p.length >= 32 ? clampNum(p[31], 0, 100, 0) : 0;
+            patch.coreShape = p.length >= 33 && VALID_CORE_SHAPES.has(p[32]) ? p[32] : 'circle';
+            patch.orbitals = p.length >= 34 ? clampNum(p[33], 0, 12, 0) : 0;
+            patch.coreAura = p.length >= 35 ? clampNum(p[34], 0, 100, 0) : 0;
+            patch.wingTipStyle = p.length >= 36 && VALID_WING_TIPS.has(p[35]) ? p[35] : 'none';
         } else {
             if (!isValidHex6(p[12])) {
                 return { ok: false, error: 'Legacy SP1 seed has invalid color hex.' };
